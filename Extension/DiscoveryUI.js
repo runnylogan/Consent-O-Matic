@@ -98,7 +98,7 @@ function highlight(target) {
     return () => { target.style.outline = old; };
 }
 
-// Small prompt card. buttons = [[id, label, primary]]; resolves with the chosen id.
+// Small prompt card. buttons = [[id, label, primary]]; resolves with the chosen id, or "close" on Escape.
 export function showChoicePrompt(title, text, buttons) {
     return new Promise((resolve) => {
         const host = document.createElement("div");
@@ -124,6 +124,7 @@ export function showChoicePrompt(title, text, buttons) {
         document.documentElement.appendChild(host);
         const finish = (v) => { host.remove(); resolve(v); };
         shadow.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => finish(b.dataset.id)));
+        shadow.addEventListener("keydown", (e) => { if (e.key === "Escape") finish("close"); });
         shadow.querySelector("button").focus();
     });
 }
@@ -131,7 +132,7 @@ export function showChoicePrompt(title, text, buttons) {
 /**
  * Review panel for a generated rule.
  * result: output of discover()/generateRuleFromPicks(); dryRun: {ok, detail}
- * returns a promise resolving to {action:"save"|"teach"|"dismiss", types:{index:type}}
+ * returns a promise resolving to {action:"save"|"teach"|"notBanner"|"dismiss", types:{index:type}}
  */
 export function showReview(result, dryRun) {
     return new Promise((resolve) => {
@@ -179,7 +180,9 @@ export function showReview(result, dryRun) {
                 rows),
             el("footer", {}, save,
                 el("button", { class: "ghost", onclick: () => done("teach") }, "Teach it"),
-                el("button", { class: "ghost", onclick: () => done("dismiss") }, "Not now")));
+                // A rule you taught is yours to throw away; only a detected box can be flagged as not a banner.
+                el("button", { class: "ghost", onclick: () => done(result.taught ? "dismiss" : "notBanner") },
+                    result.taught ? "Discard" : "Not a cookie banner")));
         shadow.appendChild(card);
         makeDraggable(host, card.querySelector("header"));
         save.focus();

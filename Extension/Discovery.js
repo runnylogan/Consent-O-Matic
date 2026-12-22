@@ -5,6 +5,8 @@
 // and then stored with the other custom rules.
 
 const BANNER_WORDS = /\b(cookie|cookies|consent|gdpr|privacy|tracking|ccpa|cmp)\b/i;
+// "privacy" and "tracking" turn up on ordinary pages, so one of these has to be there as well.
+const REQUIRED_WORDS = /\b(cookie|cookies|consent|gdpr|ccpa|cmp)\b/i;
 const BUTTON_SELECTOR = "button, [role='button'], a[href], input[type='button'], input[type='submit'], summary";
 export const TOGGLE_SELECTOR = "input[type='checkbox'], input[type='radio'], [role='switch'], [role='checkbox']";
 
@@ -202,6 +204,15 @@ export function bannerTarget(banner, selector, extra = {}) {
     return target;
 }
 
+/** What to remember about a box the user says is not a cookie banner. Digits are blanked: order numbers and the like change. */
+export function bannerSignature(el) {
+    return { selector: uniqueSelector(el), text: cleanText(el).replace(/\d+/g, "#").slice(0, 120) };
+}
+
+// Only a specific id identifies a box by itself; classes and paths are reused by other things, including real banners.
+const sameBox = (a, b) => a.text === b.text
+    || (a.selector === b.selector && a.selector.startsWith("#") && !a.selector.includes(" ") && !GENERIC_SELECTOR.test(a.selector));
+
 // ---------- Banner detection ----------
 
 export function findBannerCandidates(doc = document, { maxText = 6000 } = {}) {
@@ -231,7 +242,7 @@ export function findBannerCandidates(doc = document, { maxText = 6000 } = {}) {
         const text = cleanText(el);
         if (text.length < 20 || text.length > maxText) continue;
         const keywordHits = (text.match(BANNER_WORDS_ALL) || []).length;
-        if (keywordHits === 0) continue;
+        if (!REQUIRED_WORDS.test(text)) continue;
 
         const style = el.ownerDocument.defaultView.getComputedStyle(el);
 
@@ -468,10 +479,15 @@ export function generateRule(banner, hostname) {
     return result;
 }
 
-/** Discover the best candidate and generate a rule. */
-export function discover(doc = document, hostname = location.hostname) {
+/** Discover the best candidate and generate a rule. notBanners: signatures of boxes to leave alone. */
+export function discover(doc = document, hostname = location.hostname, notBanners = []) {
     const candidates = findBannerCandidates(doc);
+    const flagged = notBanners.length
+        ? candidates.filter((c) => { const s = bannerSignature(c.el); return notBanners.some((n) => sameBox(n, s)); })
+        : [];
     for (const c of candidates) {
+        // Neither the flagged box itself nor a wrapper or part of it.
+        if (flagged.some((f) => f.el.contains(c.el) || c.el.contains(f.el))) continue;
         const result = generateRule(c.el, hostname);
         if (result) return { ...result, banner: c.el, score: c.score };
     }

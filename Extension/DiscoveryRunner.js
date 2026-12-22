@@ -1,7 +1,7 @@
 import ConsentEngine from "./ConsentEngine.js";
 import CMP from "./CMP.js";
 import Tools from "./Tools.js";
-import { discover, exploreOptions, openerRule } from "./Discovery.js";
+import { discover, exploreOptions, openerRule, bannerSignature } from "./Discovery.js";
 import { showReview, teachMode, showChoicePrompt } from "./DiscoveryUI.js";
 import { localGet, localSet, localRemove } from "./storage.js";
 
@@ -9,31 +9,20 @@ let started = false;
 let manual = false;   // the user started teaching: automatic discovery stands down
 let panelOpen = false; // one of our panels is on screen (or being worked through): never stack another
 
-const DISMISS_KEY = "discoveryDismissed";
-const DISMISS_MS = 7 * 24 * 3600 * 1000;
-// Testing build: "Not now" is not remembered. Set to true to bring back the week-long quiet period.
-const REMEMBER_NOT_NOW = false;
+// Boxes the user said are not cookie banners, by site.
+const NOT_BANNER_KEY = "discoveryNotBanner";
+const NOT_BANNER_MAX = 20;
 
-// A "Not now" lasts a week, but a new extension version starts fresh so a fix is not hidden behind an old dismissal.
-function getDismissed() {
-    const version = chrome.runtime.getManifest().version;
-    return new Promise((resolve) => chrome.storage.local.get({ [DISMISS_KEY]: {}, discoveryDismissedFor: version }, (r) => {
-        if (r.discoveryDismissedFor !== version) {
-            chrome.storage.local.set({ [DISMISS_KEY]: {}, discoveryDismissedFor: version }, () => resolve({}));
-        } else resolve(r[DISMISS_KEY]);
-    }));
+async function flagNotBanner(host, signature) {
+    const all = await localGet(NOT_BANNER_KEY, {});
+    all[host] = [...(all[host] || []), signature].slice(-NOT_BANNER_MAX);
+    await localSet(NOT_BANNER_KEY, all);
 }
 
-async function forgetDismissal(host) {
-    const d = await getDismissed();
-    if (d[host]) { delete d[host]; await localSet(DISMISS_KEY, d); }
-}
-
-async function dismissHost(host) {
-    if (!REMEMBER_NOT_NOW) return;
-    const d = await getDismissed();
-    d[host] = Date.now();
-    await localSet(DISMISS_KEY, d);
+// Teaching a site is how to undo a mistaken flag.
+async function forgetNotBanners(host) {
+    const all = await localGet(NOT_BANNER_KEY, {});
+    if (all[host]) { delete all[host]; await localSet(NOT_BANNER_KEY, all); }
 }
 
 /** Every {parent,target} selector pair in a rule must resolve on the live page. */
@@ -101,10 +90,10 @@ async function takePending() {
     return p;
 }
 
-async function waitForCandidate(tries = 12, interval = 750) {
+async function waitForCandidate(notBanners, tries = 12, interval = 750) {
     for (let i = 0; i < tries; i++) {
         if (document.body) {
-            const found = discover(document, location.hostname);
+            const found = discover(document, location.hostname, notBanners);
             if (found) return found;
         }
         await new Promise((r) => setTimeout(r, interval));
@@ -112,11 +101,13 @@ async function waitForCandidate(tries = 12, interval = 750) {
     return null;
 }
 
-async function reviewAndSave(ctx, result, dry) {
+/** notBanner: how to remember that the detected box is not a banner; absent when the user picked it themselves. */
+async function reviewAndSave(ctx, result, dry, notBanner) {
     const { host, consentTypes, onHandled } = ctx;
     for (;;) {
         const decision = await showReview(result, dry);
-        if (decision.action === "dismiss") { await dismissHost(host); return; }
+        if (decision.action === "dismiss") return;
+        if (decision.action === "notBanner") { if (notBanner) await notBanner(); return; }
         if (decision.action === "teach") {
             const taught = await teachMode(host);
             if (!taught) continue;
@@ -145,7 +136,7 @@ export async function startTeach(ctx) {
     if (panelOpen) return;
     panelOpen = manual = started = true;
     try {
-        await forgetDismissal(ctx.host);
+        await forgetNotBanners(ctx.host);
         const result = await teachMode(ctx.host);
         if (!result) return;
         await reviewAndSave(ctx, result, result.dryRun);
@@ -160,12 +151,6 @@ export async function runDiscovery(ctx) {
     if (started) return;
     if (generalSettings && generalSettings.discoveryEnabled === false) { console.info("Consent-O-Matic discovery: switched off in settings"); return; }
 
-    const dismissed = REMEMBER_NOT_NOW ? (await getDismissed())[host] : undefined;
-    if (REMEMBER_NOT_NOW && dismissed && Date.now() - dismissed < DISMISS_MS) {
-        console.info("Consent-O-Matic discovery: you dismissed " + host + " " + Math.round((Date.now() - dismissed) / 3600000) + "h ago; staying quiet until " + new Date(dismissed + DISMISS_MS).toLocaleString());
-        return;
-    }
-
     started = true;
     console.info("Consent-O-Matic discovery: started on " + host + (ctx.engineSawCMP ? " (a known rule ran first)" : ""));
     // A known rule ran first: give it time to clear its banner, then look for one that is still showing.
@@ -178,7 +163,7 @@ export async function runDiscovery(ctx) {
             return;
         }
     }
-    let result = await waitForCandidate();
+    let result = await waitForCandidate((await localGet(NOT_BANNER_KEY, {}))[host]);
     if (manual) return;
     if (!result) { console.info("Consent-O-Matic discovery: no banner showing, nothing to do"); return; } // say nothing on the page
     console.info("Consent-O-Matic discovery: banner found" + (result.needsOptions ? " with a more-options control" : ""));
@@ -194,6 +179,9 @@ export async function runDiscovery(ctx) {
 /** The part of discovery that talks to the user about a banner it found. */
 async function offerRule(ctx, result) {
     const { host } = ctx;
+    // Taken now: opening the options can change or remove the banner.
+    const signature = bannerSignature(result.banner);
+    const notBanner = () => flagNotBanner(host, signature);
     // Came here from a "more options" link on another page: save that page's opener rule together with this one.
     const pending = await takePending();
     if (pending && !result.needsOptions && result.rule[result.name].methods.some((m) => m.name === "DO_CONSENT" && m.action && m.action.type === "consent")) {
@@ -203,8 +191,9 @@ async function offerRule(ctx, result) {
     if (result.needsOptions) {
         const choice = await showChoicePrompt("This banner has more options",
             "It has a “" + result.analysis.manage + "” control. Open it so I can set your preferences there instead of just accepting or rejecting?",
-            [["open", "Open it", true], ["binary", "Just accept/reject", false], ["no", "Not now", false]]);
-        if (choice === "no") { await dismissHost(host); return; }
+            [["open", "Open it", true], ["binary", "Just accept/reject", false], ["no", "Not a cookie banner", false]]);
+        if (choice === "no") await notBanner();
+        if (choice === "no" || choice === "close") return;
         if (choice === "open") {
             const opener = openerRule(result);
             await localSet(PENDING_KEY, { ts: Date.now(), fromOrigin: location.origin, openerRule: opener.rule }); // survives if the control navigates to another page
@@ -212,13 +201,14 @@ async function offerRule(ctx, result) {
             await localRemove(PENDING_KEY);
             if (opened) {
                 opened.reloadAfterSave = true;
-                await reviewAndSave(ctx, opened, { ok: true, detail: "Opened the options and read " + opened.analysis.toggles.length + " choices" });
+                await reviewAndSave(ctx, opened, { ok: true, detail: "Opened the options and read " + opened.analysis.toggles.length + " choices" }, notBanner);
                 return;
             }
             // Nothing appeared in place: either it navigated (pending was kept for the next page) or it opens nothing readable.
             const choice2 = await showChoicePrompt("Couldn’t read the options",
-                "Nothing I can read appeared. Show me which buttons to use?", [["teach", "Teach it", true], ["no", "Not now", false]]);
-            if (choice2 !== "teach") { await dismissHost(host); return; }
+                "Nothing I can read appeared. Show me which buttons to use?", [["teach", "Teach it", true], ["no", "Not a cookie banner", false]]);
+            if (choice2 === "no") await notBanner();
+            if (choice2 !== "teach") return;
             const taught = await teachMode(host);
             if (taught) await reviewAndSave(ctx, taught, taught.dryRun);
             return;
@@ -229,7 +219,8 @@ async function offerRule(ctx, result) {
     if (!dry.ok) {
         // Found a banner, but the generated rule does not hold up: fall back to teach mode.
         const choice = await showFallbackPrompt();
-        if (choice !== "teach") { await dismissHost(host); return; }
+        if (choice === "no") await notBanner();
+        if (choice !== "teach") return;
         const { openerRule: opener } = result;
         result = await teachMode(host);
         if (!result) return;
@@ -237,11 +228,11 @@ async function offerRule(ctx, result) {
         dry = result.dryRun;
     }
 
-    await reviewAndSave(ctx, result, dry);
+    await reviewAndSave(ctx, result, dry, notBanner);
 }
 
 function showFallbackPrompt() {
     return showChoicePrompt("Cookie banner not recognised",
         "I found a banner but couldn’t verify a rule for it. Show me which buttons to use?",
-        [["teach", "Teach it", true], ["no", "Not now", false]]);
+        [["teach", "Teach it", true], ["no", "Not a cookie banner", false]]);
 }
