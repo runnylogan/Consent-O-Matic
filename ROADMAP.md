@@ -14,5 +14,5 @@ Markers: `[ ]` to do, `[~]` started (say where it stands), `[x]` done,
 - [x] Design critique of 22 December 2026: all recommendations applied (report button removed, popup, cards, editor, contrast); checked in Chromium only.
 
 ## Housekeeping for Jason
-- [ ] Delete the old learned rules on the laptop (options page, restore with Replace ticked).
+- [x] Old learned rules removed from the laptop (Jason, 22 December 2026).
 - [ ] Upstream PR cavi-au/Consent-O-Matic#613 is still open; the `add-consentmagic` branch stays until it closes.
