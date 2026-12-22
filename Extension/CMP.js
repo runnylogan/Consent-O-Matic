@@ -58,7 +58,7 @@ export default class CMP {
             //Find styles we have not set
 
             if(typeof target.savedStyles !== "undefined") {
-                let styleAttrSplit = target.getAttribute("style").split(";").filter((style)=>{return style.trim().length > 0});
+                let styleAttrSplit = (target.getAttribute("style") || "").split(";").filter((style)=>{return style.trim().length > 0});
 
                 let notOurStyles = [];
 
@@ -78,8 +78,9 @@ export default class CMP {
                 //Reload saved styles
                 if(target.savedStyles === null) {
                     target.removeAttribute("style");
+                } else {
+                    target.setAttribute("style", target.savedStyles);
                 }
-                target.setAttribute("style", target.savedStyles);
 
                 //Set styles again, we did not set
                 notOurStyles.forEach(({name, value})=>{

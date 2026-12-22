@@ -98,6 +98,30 @@ export default class Action {
     }
 }
 
+/** Runs trueAction or falseAction, whichever the subclass's test(param) picks. */
+class BranchAction extends Action {
+    constructor(config, cmp) {
+        super(config);
+        this.cmp = cmp;
+
+        if (config.trueAction != null) {
+            this.trueAction = Action.createAction(config.trueAction, cmp);
+        }
+
+        if (config.falseAction != null) {
+            this.falseAction = Action.createAction(config.falseAction, cmp);
+        }
+    }
+
+    async execute(param) {
+        await (this.test(param) ? this.trueAction : this.falseAction)?.execute(param);
+    }
+
+    getNumSteps() {
+        return Math.round(((this.trueAction?.getNumSteps() ?? 0) + (this.falseAction?.getNumSteps() ?? 0)) / 2);
+    }
+}
+
 class ListAction extends Action {
     constructor(config, cmp) {
         super(config);
@@ -146,10 +170,7 @@ class WaitAction extends Action {
     }
 
     async execute(param) {
-        let self = this;
-        await new Promise((resolve, reject) => {
-            setTimeout(() => { resolve() }, self.config.waitTime);
-        });
+        await this.waitTimeout(this.config.waitTime);
     }
 
     getNumSteps() {
@@ -276,45 +297,9 @@ class ConsentAction extends Action {
     }
 }
 
-class IfCssAction extends Action {
-    constructor(config, cmp) {
-        super(config);
-
-        if (config.trueAction != null) {
-            this.trueAction = Action.createAction(config.trueAction, cmp);
-        }
-
-        if (config.falseAction != null) {
-            this.falseAction = Action.createAction(config.falseAction, cmp);
-        }
-    }
-
-    async execute(param) {
-        let result = Tools.find(this.config);
-
-        if (result.target != null) {
-            if (this.trueAction != null) {
-                await this.trueAction.execute(param);
-            }
-        } else {
-            if (this.falseAction != null) {
-                await this.falseAction.execute(param);
-            }
-        }
-    }
-
-    getNumSteps() {
-        let steps = 0;
-
-        if(this.trueAction != null) {
-            steps += this.trueAction.getNumSteps();
-        }
-
-        if(this.falseAction != null) {
-            steps += this.falseAction.getNumSteps();
-        }
-
-        return Math.round(steps / 2);
+class IfCssAction extends BranchAction {
+    test() {
+        return Tools.find(this.config).target != null;
     }
 }
 
@@ -324,71 +309,24 @@ class WaitCssAction extends Action {
     }
 
     async execute(param) {
-        let self = this;
-        let negated = false;
+        const negated = Boolean(this.config.negated);
+        const label = "Waiting [" + (this.config.negated || false) + "]:" + this.config.target?.selector;
+        let numRetries = this.config.retries || 10;
+        const waitTime = this.config.waitTime || 250;
 
-        if (self.config.negated) {
-            negated = self.config.negated;
+        if (ConsentEngine.debugValues.debugLog) {
+            console.time(label);
+        }
+
+        // Wait until the element is there (or, negated, gone), or the retries run out.
+        while (Boolean(Tools.find(this.config).target) === negated && numRetries > 0) {
+            numRetries--;
+            await this.waitTimeout(waitTime);
         }
 
         if (ConsentEngine.debugValues.debugLog) {
-            console.time("Waiting [" + negated + "]:" + this.config.target.selector);
+            console.timeEnd(label);
         }
-
-        await new Promise((resolve) => {
-            let numRetries = 10;
-            let waitTime = 250;
-
-            if (self.config.retries) {
-                numRetries = self.config.retries;
-            }
-
-            if (self.config.waitTime) {
-                waitTime = self.config.waitTime;
-            }
-
-            function checkCss() {
-                let result = Tools.find(self.config);
-
-                if (negated) {
-                    if (result.target != null) {
-                        if (numRetries > 0) {
-                            numRetries--;
-                            setTimeout(checkCss, waitTime);
-                        } else {
-                            if (ConsentEngine.debugValues.debugLog) {
-                                console.timeEnd("Waiting [" + negated + "]:" + self.config.target.selector);
-                            }
-                            resolve();
-                        }
-                    } else {
-                        if (ConsentEngine.debugValues.debugLog) {
-                            console.timeEnd("Waiting [" + negated + "]:" + self.config.target.selector);
-                        }
-                        resolve();
-                    }
-                } else {
-                    if (result.target != null) {
-                        if (ConsentEngine.debugValues.debugLog) {
-                            console.timeEnd("Waiting [" + negated + "]:" + self.config.target.selector);
-                        }
-                        resolve();
-                    } else {
-                        if (numRetries > 0) {
-                            numRetries--;
-                            setTimeout(checkCss, waitTime);
-                        } else {
-                            if (ConsentEngine.debugValues.debugLog) {
-                                console.timeEnd("Waiting [" + negated + "]:" + self.config.target.selector);
-                            }
-                            resolve();
-                        }
-                    }
-                }
-            }
-
-            checkCss();
-        });
     }
 
     getNumSteps() {
@@ -595,62 +533,15 @@ class SlideAction extends Action {
             let clientX = targetBounds.left + targetBounds.width / 2.0;
             let clientY = targetBounds.top + targetBounds.height / 2.0;
 
-            let mouseDown = document.createEvent("MouseEvents");
-            mouseDown.initMouseEvent(
-                "mousedown",
-                true,
-                true,
-                window,
-                0,
-                screenX,
-                screenY,
-                clientX,
-                clientY,
-                false,
-                false,
-                false,
-                false,
-                0,
-                result.target
-            );
-
-            let mouseMove = document.createEvent("MouseEvents");
-            mouseMove.initMouseEvent(
-                "mousemove",
-                true,
-                true,
-                window,
-                0,
-                screenX + xDiff,
-                screenY + yDiff,
-                clientX + xDiff,
-                clientY + yDiff,
-                false,
-                false,
-                false,
-                false,
-                0,
-                result.target
-            );
-
-            let mouseUp = document.createEvent("MouseEvents");
-            mouseUp.initMouseEvent(
-                "mouseup",
-                true,
-                true,
-                window,
-                0,
-                screenX + xDiff,
-                screenY + yDiff,
-                clientX + xDiff,
-                clientY + yDiff,
-                false,
-                false,
-                false,
-                false,
-                0,
-                result.target
-            );
+            const mouse = (type, dx, dy) => {
+                const event = document.createEvent("MouseEvents");
+                event.initMouseEvent(type, true, true, window, 0, screenX + dx, screenY + dy, clientX + dx, clientY + dy,
+                    false, false, false, false, 0, result.target);
+                return event;
+            };
+            const mouseDown = mouse("mousedown", 0, 0);
+            const mouseMove = mouse("mousemove", xDiff, yDiff);
+            const mouseUp = mouse("mouseup", xDiff, yDiff);
 
             result.target.dispatchEvent(mouseDown);
             await this.waitTimeout(10);
@@ -666,104 +557,16 @@ class SlideAction extends Action {
     }
 }
 
-class IfAllowAllAction extends Action {
-    constructor(config, cmp) {
-        super(config);
-        this.cmp = cmp;
- 
-        if (config.trueAction != null) {
-            this.trueAction = Action.createAction(config.trueAction, cmp);
-        }
-
-        if (config.falseAction != null) {
-            this.falseAction = Action.createAction(config.falseAction, cmp);
-        }
-    }
-
-    async execute(consentTypes) {
-        let allTrue = true;
-        Object.keys(consentTypes).forEach((key)=>{
-            let value = consentTypes[key];
-
-            if(value === false) {
-                allTrue = false;
-            }
-        });
-
-        if (allTrue) {
-            if (this.trueAction != null) {
-                await this.trueAction.execute(consentTypes);
-            }
-        } else {
-            if (this.falseAction != null) {
-                await this.falseAction.execute(consentTypes);
-            }
-        }
-    }
-
-    getNumSteps() {
-        let steps = 0;
-
-        if(this.trueAction != null) {
-            steps += this.trueAction.getNumSteps();
-        }
-
-        if(this.falseAction != null) {
-            steps += this.falseAction.getNumSteps();
-        }
-
-        return Math.round(steps / 2);
+class IfAllowAllAction extends BranchAction {
+    test(consentTypes) {
+        // Allows all unless some type is switched off.
+        return !Object.values(consentTypes).includes(false);
     }
 }
 
-class IfAllowNoneAction extends Action {
-    constructor(config, cmp) {
-        super(config);
-        this.cmp = cmp;
- 
-        if (config.trueAction != null) {
-            this.trueAction = Action.createAction(config.trueAction, cmp);
-        }
-
-        if (config.falseAction != null) {
-            this.falseAction = Action.createAction(config.falseAction, cmp);
-        }
-    }
-
-    async execute(consentTypes) {
-        let allFalse = true;
-
-        Object.keys(consentTypes).forEach((key)=>{
-            let value = consentTypes[key];
-
-            if(value === true) {
-                allFalse = false;
-            }
-        });
-
-        if (allFalse) {
-            if (this.trueAction != null) {
-                await this.trueAction.execute(consentTypes);
-            }
-        } else {
-            if (this.falseAction != null) {
-                await this.falseAction.execute(consentTypes);
-            }
-        }
-    }
-
-    getNumSteps() {
-        let steps = 0;
-
-        if(this.trueAction != null) {
-            steps += this.trueAction.getNumSteps();
-        }
-
-        if(this.falseAction != null) {
-            steps += this.falseAction.getNumSteps();
-        }
-
-        return Math.round(steps / 2);
+class IfAllowNoneAction extends BranchAction {
+    test(consentTypes) {
+        return !Object.values(consentTypes).includes(true);
     }
 }
 

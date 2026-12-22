@@ -2,9 +2,12 @@ import ConsentEngine from "./ConsentEngine.js";
 import CMP from "./CMP.js";
 import Tools from "./Tools.js";
 import { discover, exploreOptions, openerRule } from "./Discovery.js";
-import { showReview, teachMode } from "./DiscoveryUI.js";
+import { showReview, teachMode, showChoicePrompt } from "./DiscoveryUI.js";
+import { localGet, localSet, localRemove } from "./storage.js";
 
 let started = false;
+let manual = false;   // the user started teaching: automatic discovery stands down
+let panelOpen = false; // one of our panels is on screen (or being worked through): never stack another
 
 const DISMISS_KEY = "discoveryDismissed";
 const DISMISS_MS = 7 * 24 * 3600 * 1000;
@@ -23,14 +26,14 @@ function getDismissed() {
 
 async function forgetDismissal(host) {
     const d = await getDismissed();
-    if (d[host]) { delete d[host]; await new Promise((resolve) => chrome.storage.local.set({ [DISMISS_KEY]: d }, resolve)); }
+    if (d[host]) { delete d[host]; await localSet(DISMISS_KEY, d); }
 }
 
 async function dismissHost(host) {
     if (!REMEMBER_NOT_NOW) return;
     const d = await getDismissed();
     d[host] = Date.now();
-    await new Promise((resolve) => chrome.storage.local.set({ [DISMISS_KEY]: d }, resolve));
+    await localSet(DISMISS_KEY, d);
 }
 
 /** Every {parent,target} selector pair in a rule must resolve on the live page. */
@@ -66,6 +69,10 @@ export function dryRun(rule) {
             const r = Tools.find({ parent, target });
             if (r.target == null) return { ok: false, detail: "Could not resolve " + target.selector };
         }
+        const methods = rule[name].methods;
+        if (!methods.some((m) => m.name === "SAVE_CONSENT" && m.action)) {
+            return { ok: false, detail: "No button found that saves the choices" };
+        }
         const same = sameButtonBranches(rule[name].methods);
         if (same) return { ok: false, detail: "Accept and reject resolve to the same element (" + same + ")" };
         return { ok: true, detail: "All selectors resolved" };
@@ -85,13 +92,9 @@ function applyTypes(result, types) {
 const PENDING_KEY = "discoveryPending";
 const PENDING_MS = 2 * 60 * 1000;
 
-async function setPending(p) {
-    await new Promise((resolve) => chrome.storage.local.set({ [PENDING_KEY]: p }, resolve));
-}
 async function takePending() {
-    const r = await new Promise((resolve) => chrome.storage.local.get({ [PENDING_KEY]: null }, resolve));
-    await new Promise((resolve) => chrome.storage.local.remove(PENDING_KEY, resolve));
-    const p = r[PENDING_KEY];
+    const p = await localGet(PENDING_KEY, null);
+    await localRemove(PENDING_KEY);
     if (!p || Date.now() - p.ts >= PENDING_MS) return null;
     // Only when we arrived from the page that opened it: another tab must not pick up this opener rule.
     try { if (new URL(document.referrer).origin !== p.fromOrigin) return null; } catch (e) { return null; }
@@ -117,15 +120,18 @@ async function reviewAndSave(ctx, result, dry) {
         if (decision.action === "teach") {
             const taught = await teachMode(host);
             if (!taught) continue;
-            result = taught; dry = taught.dryRun || dryRun(result.rule);
+            taught.openerRule = result.openerRule; // teaching this page again does not change how it was reached
+            result = taught; dry = taught.dryRun;
             continue;
         }
         applyTypes(result, decision.types);
         break;
     }
 
-    await chrome.runtime.sendMessage("AddCustomRule|" + JSON.stringify(result.rule));
-    if (result.openerRule) await chrome.runtime.sendMessage("AddCustomRule|" + JSON.stringify(result.openerRule));
+    // Callback form: in every browser this resolves only once the background has stored the rule.
+    const add = (rule) => new Promise((resolve) => chrome.runtime.sendMessage("AddCustomRule|" + JSON.stringify(rule), resolve));
+    await add(result.rule);
+    if (result.openerRule) await add(result.openerRule);
 
     started = true; // the page is now mid-way through the new rule: do not discover again on what is left of it
     if (result.reloadAfterSave) { location.reload(); return; }
@@ -136,10 +142,16 @@ async function reviewAndSave(ctx, result, dry) {
 
 /** Manual teach mode, started from the popup. */
 export async function startTeach(ctx) {
-    await forgetDismissal(ctx.host);
-    const result = await teachMode(ctx.host);
-    if (!result) return;
-    await reviewAndSave(ctx, result, result.dryRun || dryRun(result.rule));
+    if (panelOpen) return;
+    panelOpen = manual = started = true;
+    try {
+        await forgetDismissal(ctx.host);
+        const result = await teachMode(ctx.host);
+        if (!result) return;
+        await reviewAndSave(ctx, result, result.dryRun);
+    } finally {
+        panelOpen = false;
+    }
 }
 
 /** Automatic discovery after the engine found nothing. Stays silent when the page has no banner. */
@@ -148,7 +160,7 @@ export async function runDiscovery(ctx) {
     if (started) return;
     if (generalSettings && generalSettings.discoveryEnabled === false) { console.info("Consent-O-Matic discovery: switched off in settings"); return; }
 
-    const dismissed = (await getDismissed())[host];
+    const dismissed = REMEMBER_NOT_NOW ? (await getDismissed())[host] : undefined;
     if (REMEMBER_NOT_NOW && dismissed && Date.now() - dismissed < DISMISS_MS) {
         console.info("Consent-O-Matic discovery: you dismissed " + host + " " + Math.round((Date.now() - dismissed) / 3600000) + "h ago; staying quiet until " + new Date(dismissed + DISMISS_MS).toLocaleString());
         return;
@@ -167,9 +179,21 @@ export async function runDiscovery(ctx) {
         }
     }
     let result = await waitForCandidate();
+    if (manual) return;
     if (!result) { console.info("Consent-O-Matic discovery: no banner showing, nothing to do"); return; } // say nothing on the page
     console.info("Consent-O-Matic discovery: banner found" + (result.needsOptions ? " with a more-options control" : ""));
 
+    panelOpen = true;
+    try {
+        await offerRule(ctx, result);
+    } finally {
+        panelOpen = false;
+    }
+}
+
+/** The part of discovery that talks to the user about a banner it found. */
+async function offerRule(ctx, result) {
+    const { host } = ctx;
     // Came here from a "more options" link on another page: save that page's opener rule together with this one.
     const pending = await takePending();
     if (pending && !result.needsOptions && result.rule[result.name].methods.some((m) => m.name === "DO_CONSENT" && m.action && m.action.type === "consent")) {
@@ -183,9 +207,9 @@ export async function runDiscovery(ctx) {
         if (choice === "no") { await dismissHost(host); return; }
         if (choice === "open") {
             const opener = openerRule(result);
-            await setPending({ ts: Date.now(), fromOrigin: location.origin, openerRule: opener.rule }); // survives if the control navigates to another page
+            await localSet(PENDING_KEY, { ts: Date.now(), fromOrigin: location.origin, openerRule: opener.rule }); // survives if the control navigates to another page
             const opened = await exploreOptions(result);
-            await new Promise((resolve) => chrome.storage.local.remove(PENDING_KEY, resolve));
+            await localRemove(PENDING_KEY);
             if (opened) {
                 opened.reloadAfterSave = true;
                 await reviewAndSave(ctx, opened, { ok: true, detail: "Opened the options and read " + opened.analysis.toggles.length + " choices" });
@@ -196,7 +220,7 @@ export async function runDiscovery(ctx) {
                 "Nothing I can read appeared. Show me which buttons to use?", [["teach", "Teach it", true], ["no", "Not now", false]]);
             if (choice2 !== "teach") { await dismissHost(host); return; }
             const taught = await teachMode(host);
-            if (taught) await reviewAndSave(ctx, taught, taught.dryRun || dryRun(taught.rule));
+            if (taught) await reviewAndSave(ctx, taught, taught.dryRun);
             return;
         }
     }
@@ -204,48 +228,20 @@ export async function runDiscovery(ctx) {
     let dry = dryRun(result.rule);
     if (!dry.ok) {
         // Found a banner, but the generated rule does not hold up: fall back to teach mode.
-        const choice = await showFallbackPrompt(false);
+        const choice = await showFallbackPrompt();
         if (choice !== "teach") { await dismissHost(host); return; }
+        const { openerRule: opener } = result;
         result = await teachMode(host);
         if (!result) return;
-        dry = dryRun(result.rule);
+        result.openerRule = opener;
+        dry = result.dryRun;
     }
 
     await reviewAndSave(ctx, result, dry);
 }
 
-// Small prompt card. buttons = [[id, label, primary]]; resolves with the chosen id.
-function showChoicePrompt(title, text, buttons) {
-    return new Promise((resolve) => {
-        const host = document.createElement("div");
-        host.style.cssText = "all:initial;position:fixed;z-index:2147483647;right:16px;bottom:16px;";
-        const shadow = host.attachShadow({ mode: "closed" });
-        const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-        shadow.innerHTML = `
-          <style>
-            *{box-sizing:border-box;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-            .card{width:320px;padding:14px 16px;border-radius:16px;background:#fff;color:#1b1f27;font-size:13px;line-height:1.45;
-                  box-shadow:0 12px 40px rgba(16,24,40,.28),0 0 0 1px rgba(16,24,40,.08)}
-            @media (prefers-color-scheme:dark){.card{background:#1d2129;color:#e8ebf2}button.ghost{background:#272c37;color:#e8ebf2;border-color:#394052}}
-            h1{font-size:14px;margin:0 0 4px}p{margin:0 0 12px;color:#667085}
-            button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:8px 12px;cursor:pointer;background:#4f46e5;color:#fff;margin:0 8px 6px 0}
-            button.ghost{background:#fff;color:#344054;border:1px solid #d0d5dd}
-            button:focus-visible{outline:3px solid #9db4ff;outline-offset:2px}
-          </style>
-          <div class="card" role="dialog" aria-label="Consent-O-Matic">
-            <h1>${esc(title)}</h1>
-            <p>${esc(text)}</p>
-            ${buttons.map(([id, label, primary]) => `<button data-id="${esc(id)}" class="${primary ? "" : "ghost"}">${esc(label)}</button>`).join("")}
-          </div>`;
-        document.documentElement.appendChild(host);
-        const finish = (v) => { host.remove(); resolve(v); };
-        shadow.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => finish(b.dataset.id)));
-        shadow.querySelector("button").focus();
-    });
-}
-
-function showFallbackPrompt(nothingFound) {
+function showFallbackPrompt() {
     return showChoicePrompt("Cookie banner not recognised",
-        (nothingFound ? "I couldn’t find a banner I understand." : "I found a banner but couldn’t verify a rule for it.") + " Show me which buttons to use?",
+        "I found a banner but couldn’t verify a rule for it. Show me which buttons to use?",
         [["teach", "Teach it", true], ["no", "Not now", false]]);
 }

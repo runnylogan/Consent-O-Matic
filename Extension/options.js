@@ -3,6 +3,9 @@ import { CONSENT_TYPE_NAMES } from './Discovery.js';
 import Language from './Language.js';
 import { buildBackup, applyBackup, listSnapshots, getRemote, setRemote, pushRemote, restoreRemote, getRemoteStatus } from './Backup.js';
 
+const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+const statusSetter = (node) => (text, ok = true) => { node.textContent = text; node.classList.toggle("error", !ok); };
+
 let optionsUL = document.querySelector(".configurator ul.categorylist");
 if (optionsUL){
     let ruleUL = document.querySelector(".configurator .tab_rl .rulelist");
@@ -10,6 +13,8 @@ if (optionsUL){
     let aboutTable = document.querySelector(".configurator .tab_about table.logList");
 
     optionsUL.innerHTML = "";
+
+    const translationsReady = Language.loadDebugSetting();
 
     let menuTabs = document.querySelectorAll(".header .menuitem");
 
@@ -66,22 +71,18 @@ if (optionsUL){
         });
     });
 
-    let consentPromise = GDPRConfig.getConsentTypes().then((consentTypes) => {
+    let consentPromise = Promise.all([GDPRConfig.getConsentTypes(), translationsReady]).then(([consentTypes]) => {
         consentTypes.forEach((consentType) => {
             addToggleItem(optionsUL, consentType.type, Language.getString(consentType.name), Language.getString(consentType.description), consentType.value);
         });
     });
 
-    let debugPromise = GDPRConfig.getDebugFlags().then((debugFlags) => {
+    let debugPromise = Promise.all([GDPRConfig.getDebugFlags(), translationsReady]).then(([debugFlags]) => {
         debugFlags.forEach((debugFlag) => {
             let optionLi = addToggleItem(debugUL, debugFlag.name, debugFlag.name, debugFlag.description, debugFlag.value);
             let input = optionLi.querySelector("input");
             input.addEventListener("input", function (evt) {
-                if (this.checked) {
-                    this.parentNode.parentNode.classList.add("active");
-                } else {
-                    this.parentNode.parentNode.classList.remove("active");
-                }
+                this.parentNode.parentNode.classList.toggle("active", this.checked);
                 saveSettings();
             });
 
@@ -140,11 +141,7 @@ if (optionsUL){
             let input = optionLI.querySelector("input");
             input.checked = !input.checked;
             optionLI.querySelector(".knob").setAttribute("aria-checked", ""+input.checked);
-            if (input.checked) {
-                optionLI.classList.add("active");
-            } else {
-                optionLI.classList.remove("active");
-            }
+            optionLI.classList.toggle("active", input.checked);
             saveSettings();
         }
 
@@ -234,24 +231,19 @@ if (optionsUL){
 
     document.querySelector("#forceupdate").addEventListener("click", () => {
         const status = document.querySelector("#updateStatus");
-        const setStatus = (text, ok = true) => { status.textContent = text; status.classList.toggle("error", !ok); };
+        const setStatus = statusSetter(status);
         setStatus("Updating rules…");
         chrome.runtime.sendMessage("ForceRuleUpdate", (res) => {
             if (chrome.runtime.lastError || !res) { setStatus("Update failed: " + (chrome.runtime.lastError ? chrome.runtime.lastError.message : "no response"), false); return; }
             const failed = res.lists.filter((l) => !l.ok);
-            const n = (x, w) => x + " " + w + (x === 1 ? "" : "s");
-            let text = "Updated " + n(res.lists.length - failed.length, "rule list") + ": " + n(res.total, "rule") + " loaded, plus " + n(res.custom, "custom rule") + ".";
+            let text = "Updated " + plural(res.lists.length - failed.length, "rule list") + ": " + plural(res.total, "rule") + " loaded, plus " + plural(res.custom, "custom rule") + ".";
             if (failed.length) text += " Failed to fetch " + failed.map((l) => l.url).join(", ") + " (kept the previous copy if there was one).";
             setStatus(text, failed.length === 0);
         });
     });
 
     // ---- Backup & restore ----
-    const backupStatus = document.querySelector("#backupStatus");
-    function setBackupStatus(text, ok = true) {
-        backupStatus.textContent = text;
-        backupStatus.classList.toggle("error", !ok);
-    }
+    const setBackupStatus = statusSetter(document.querySelector("#backupStatus"));
 
     async function renderSnapshots() {
         const list = document.querySelector("#snapshotList");
@@ -267,14 +259,14 @@ if (optionsUL){
         snaps.forEach((snap) => {
             const li = document.createElement("li");
             const label = document.createElement("span");
-            label.textContent = new Date(snap.id).toLocaleString("en-GB") + " · " + snap.ruleCount + " rule" + (snap.ruleCount === 1 ? "" : "s");
+            label.textContent = new Date(snap.id).toLocaleString("en-GB") + " · " + plural(snap.ruleCount, "rule");
             const btn = document.createElement("button");
             btn.textContent = "Restore";
             btn.className = "ghost";
             btn.addEventListener("click", async () => {
                 try {
-                    const n = await applyBackup(snap.backup, document.querySelector("#backupReplace").checked ? "replace" : "merge");
-                    setBackupStatus("Restored " + n + " rule" + (n === 1 ? "" : "s") + " from snapshot.");
+                    const count = await applyBackup(snap.backup, document.querySelector("#backupReplace").checked ? "replace" : "merge");
+                    setBackupStatus("Restored " + plural(count, "rule") + " from snapshot.");
                     renderSnapshots();
                 } catch (e) { setBackupStatus("Restore failed: " + e.message, false); }
             });
@@ -300,8 +292,8 @@ if (optionsUL){
         if (!file) return;
         try {
             const obj = JSON.parse(await file.text());
-            const n = await applyBackup(obj, document.querySelector("#backupReplace").checked ? "replace" : "merge");
-            setBackupStatus("Restored " + n + " rule" + (n === 1 ? "" : "s") + " from " + file.name + ".");
+            const count = await applyBackup(obj, document.querySelector("#backupReplace").checked ? "replace" : "merge");
+            setBackupStatus("Restored " + plural(count, "rule") + " from " + file.name + ".");
             renderSnapshots();
         } catch (e) {
             setBackupStatus("Restore failed: " + e.message, false);
@@ -311,11 +303,7 @@ if (optionsUL){
     renderSnapshots();
 
     // ---- Online backup settings ----
-    const remoteStatus = document.querySelector("#remoteStatus");
-    function setRemoteStatus(text, ok = true) {
-        remoteStatus.textContent = text;
-        remoteStatus.classList.toggle("error", !ok);
-    }
+    const setRemoteStatus = statusSetter(document.querySelector("#remoteStatus"));
     const field = (id) => document.querySelector("#" + id);
     let hasToken = false;
 
@@ -361,9 +349,9 @@ if (optionsUL){
         try {
             await saveRemote();
             setRemoteStatus("Restoring…");
-            const n = await restoreRemote(field("backupReplace").checked ? "replace" : "merge");
-            setBackupStatus("Restored " + n + " rule" + (n === 1 ? "" : "s") + " from the repository.");
-            setRemoteStatus("Restored " + n + " rule" + (n === 1 ? "" : "s") + " from the repository.");
+            const count = await restoreRemote(field("backupReplace").checked ? "replace" : "merge");
+            setBackupStatus("Restored " + plural(count, "rule") + " from the repository.");
+            setRemoteStatus("Restored " + plural(count, "rule") + " from the repository.");
             renderSnapshots();
         } catch (e) { setRemoteStatus(e.message, false); }
     });
@@ -518,7 +506,7 @@ if (optionsUL){
         attemptPermissions();
     }
 
-    Language.doLanguage();
+    translationsReady.then(() => Language.doLanguage());
 }
 
 

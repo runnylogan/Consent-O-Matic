@@ -1,219 +1,100 @@
+import { localGet, localSet, syncGet, syncSet } from "./storage.js";
+
+let customRuleChain = Promise.resolve();
+
 export default class GDPRConfig {
     static getStatistics() {
-        return new Promise((resolve, reject)=>{
-            chrome.storage.local.get({
-                statistics: {
-		            clicks: 0,
-		            cmps: {}
-		        }
-            }, (result)=>{
-                resolve(result.statistics);
-            });
-        });
+        return localGet("statistics", { clicks: 0, cmps: {} });
     }
 
     static setStatistics(entries) {
-        return new Promise((resolve, reject)=>{
-            chrome.storage.local.set({
-                statistics: entries
-            }, ()=>{
-                resolve();
-            });
-        });
+        return localSet("statistics", entries);
     }
 
-    static getConsentValues() {
-        return new Promise((resolve, reject) => {
-            chrome.storage.sync.get({
-                consentValues: GDPRConfig.defaultValues
-            }, (result) => {
-                resolve(Object.assign({}, GDPRConfig.defaultValues, result.consentValues));
-            });
-        });
+    static async getConsentValues() {
+        return Object.assign({}, GDPRConfig.defaultValues, await syncGet("consentValues", GDPRConfig.defaultValues));
     }
-    
-    static getDebugValues() {
-        return new Promise((resolve, reject) => {
-            chrome.storage.sync.get({
-                debugFlags: {}
-            }, (result) => {
-                resolve(Object.assign({}, GDPRConfig.defaultDebugFlags, result.debugFlags));
-            });
-        });
-    }    
 
-    static getGeneralSettings() {
-        return new Promise((resolve, reject) => {
-            chrome.storage.sync.get({
-                generalSettings: {}
-            }, (result) => {
-                resolve(Object.assign({}, GDPRConfig.defaultSettings, result.generalSettings));
-            });
-        });
-    }    
+    static async getDebugValues() {
+        return Object.assign({}, GDPRConfig.defaultDebugFlags, await syncGet("debugFlags", {}));
+    }
+
+    static async getGeneralSettings() {
+        return Object.assign({}, GDPRConfig.defaultSettings, await syncGet("generalSettings", {}));
+    }
 
     static getCustomRuleLists() {
-        return new Promise((resolve, reject) => {
-            chrome.storage.local.get({
-                customRuleLists: {}
-            }, (result) => {
-                resolve(result.customRuleLists);
-            });
-        });
+        return localGet("customRuleLists", {});
+    }
+
+    /**
+     * The one way to change the saved rules based on what is already there: change(current) returns the new set.
+     * Changes are taken one at a time, across the background and options pages, so none overwrites another.
+     */
+    static updateCustomRuleLists(change) {
+        const apply = async () => {
+            await GDPRConfig.setCustomRuleLists(change(await GDPRConfig.getCustomRuleLists()));
+        };
+        if (globalThis.navigator?.locks) return navigator.locks.request("consent-o-matic-custom-rules", apply);
+        const run = customRuleChain.then(apply);
+        customRuleChain = run.catch(() => {});
+        return run;
     }
 
     static setCustomRuleLists(lists) {
-        return new Promise((resolve, reject) => {
-            chrome.storage.local.set({
-                customRuleLists: lists
-            }, () => {
-                resolve();
-            });
-        });
+        return localSet("customRuleLists", lists);
     }
 
     static getRuleLists() {
-        return new Promise((resolve, reject) => {
-            chrome.storage.sync.get({
-                ruleLists: GDPRConfig.defaultRuleLists
-            }, (result) => {
-                resolve(result.ruleLists);
-            });
-        });
+        return syncGet("ruleLists", GDPRConfig.defaultRuleLists);
     }
 
     static setRuleLists(lists) {
-        return new Promise((resolve, reject) => {
-            chrome.storage.sync.set({
-                ruleLists: lists
-            }, () => {
-                resolve();
-            });
-        });
+        return syncSet("ruleLists", lists);
     }
 
-    static removeRuleList(list) {
-        return new Promise((resolve, reject) => {
-            GDPRConfig.getRuleLists().then((ruleLists) => {
-                GDPRConfig.setRuleLists(ruleLists.filter((ruleList) => {
-                    return ruleList !== list;
-                })).then(() => {
-                    resolve();
-                });
-            });
-        });
+    static async removeRuleList(list) {
+        const ruleLists = await GDPRConfig.getRuleLists();
+        await GDPRConfig.setRuleLists(ruleLists.filter((ruleList) => ruleList !== list));
     }
 
-    static addRuleList(list) {
-        return new Promise((resolve, reject) => {
-            GDPRConfig.getRuleLists().then((ruleLists) => {
-                ruleLists.push(list);
-                GDPRConfig.setRuleLists(ruleLists).then(() => {
-                    resolve();
-                });
-            });
-        });
+    static async addRuleList(list) {
+        const ruleLists = await GDPRConfig.getRuleLists();
+        ruleLists.push(list);
+        await GDPRConfig.setRuleLists(ruleLists);
     }
 
-    static isActive(url) {
-        return new Promise((resolve, reject)=>{
-            chrome.storage.sync.get({
-                disabledPages: {}
-            }, ({disabledPages: disabledPages}) => {
-                resolve(disabledPages[url] == null);
-            });
-        });
+    static async isActive(url) {
+        return (await syncGet("disabledPages", {}))[url] == null;
     }
 
-    static setPageActive(url, active) {
-        return new Promise((resolve, reject)=>{
-            chrome.storage.sync.get({
-                disabledPages: {}
-            }, ({disabledPages: disabledPages}) => {
-                if(active) {
-                    delete disabledPages[url];
-                } else {
-                    disabledPages[url] = true;
-                }
-                chrome.storage.sync.set({
-                    disabledPages: disabledPages
-                }, ()=>{
-                    resolve();
-                });
-            });
-        });
+    static async setPageActive(url, active) {
+        const disabledPages = await syncGet("disabledPages", {});
+        if (active) {
+            delete disabledPages[url];
+        } else {
+            disabledPages[url] = true;
+        }
+        await syncSet("disabledPages", disabledPages);
     }
-    
+
     static async getDebugFlags() {
-        let debugValues = await GDPRConfig.getDebugValues();
-
+        const debugValues = await GDPRConfig.getDebugValues();
         return [
-            {
-                "name": "clickDelay",
-                "description": "[[CLICK_DELAY_DESCRIPTION]]",
-                "value": debugValues.clickDelay
-            },
-            {
-                "name": "skipSubmit",
-                "description": "[[SKIP_SUBMIT_DESCRIPTION]]",
-                "value": debugValues.skipSubmit
-            },
-            {
-                "name": "paintMatchers",
-                "description": "[[PAINT_MATCHERS_DESCRIPTION]]",
-                "value": debugValues.paintMatchers
-            },
-            {
-                "name": "debugClicks",
-                "description": "[[DEBUG_CLICKS_DESCRIPTION]]",
-                "value": debugValues.debugClicks
-            },
-            {
-                "name": "alwaysForceRulesUpdate",
-                "description": "[[ALWAYS_FORCE_UPDATE_DESCRIPTION]]",
-                "value": debugValues.alwaysForceRulesUpdate
-            },
-            {
-                "name": "skipHideMethod",
-                "description": "[[SKIP_HIDE_DESCRIPTION]]",
-                "value": debugValues.skipHideMethod
-            },
-            {
-                "name": "debugLog",
-                "description": "[[EXTRA_DEBUG_DESCRIPTION]]",
-                "value": debugValues.debugLog
-            },
-            {
-                "name": "debugRules",
-                "description": "[[RULES_DEBUG_DESCRIPTION]]",
-                "value": debugValues.debugRules
-            },
-            {
-                "name": "debugTranslations",
-                "description": "[[DEBUG_TRANSLATION_DESCRIPTION]]",
-                "value": debugValues.debugTranslations
-            },
-            {
-                "name": "skipSubmitConfirmation",
-                "description": "[[SKIP_SUBMIT_CONFIRMATION]]",
-                "value": debugValues.skipSubmitConfirmation
-            },
-            {
-                "name": "dontHideProgressDialog",
-                "description": "Dont hide ConsentOMatic progress dialog",
-                "value": debugValues.dontHideProgressDialog
-            },
-            {
-                "name": "skipOpenMethod",
-                "description": "Executing the program except for the open method",
-                "value": debugValues.skipOpenMethod
-            },
-            {
-                "name": "autoOpenOptionsTab",
-                "description": "Automatically open the options tab next time the extension loads",
-                "value": debugValues.autoOpenOptionsTab
-            }
-        ];
+            ["clickDelay", "[[CLICK_DELAY_DESCRIPTION]]"],
+            ["skipSubmit", "[[SKIP_SUBMIT_DESCRIPTION]]"],
+            ["paintMatchers", "[[PAINT_MATCHERS_DESCRIPTION]]"],
+            ["debugClicks", "[[DEBUG_CLICKS_DESCRIPTION]]"],
+            ["alwaysForceRulesUpdate", "[[ALWAYS_FORCE_UPDATE_DESCRIPTION]]"],
+            ["skipHideMethod", "[[SKIP_HIDE_DESCRIPTION]]"],
+            ["debugLog", "[[EXTRA_DEBUG_DESCRIPTION]]"],
+            ["debugRules", "[[RULES_DEBUG_DESCRIPTION]]"],
+            ["debugTranslations", "[[DEBUG_TRANSLATION_DESCRIPTION]]"],
+            ["skipSubmitConfirmation", "[[SKIP_SUBMIT_CONFIRMATION]]"],
+            ["dontHideProgressDialog", "Dont hide ConsentOMatic progress dialog"],
+            ["skipOpenMethod", "Executing the program except for the open method"],
+            ["autoOpenOptionsTab", "Automatically open the options tab next time the extension loads"]
+        ].map(([name, description]) => ({ name, description, value: debugValues[name] }));
     }
 
     static async getConsentTypes() {
@@ -260,45 +141,15 @@ export default class GDPRConfig {
     }
 
     static setConsentValues(consentValues) {
-        return new Promise((resolve, reject)=>{
-            consentValues = Object.assign({}, GDPRConfig.defaultValues, consentValues);
-
-            chrome.storage.sync.set({
-                consentValues: consentValues
-            }, () => {
-                resolve();
-            });
-        });
+        return syncSet("consentValues", Object.assign({}, GDPRConfig.defaultValues, consentValues));
     }
-    
+
     static setDebugValues(newDebugValues) {
-        return new Promise((resolve, reject)=>{
-            chrome.storage.sync.set({
-                debugFlags: newDebugValues
-            }, () => {
-                resolve();
-            });
-        });
-    }    
+        return syncSet("debugFlags", newDebugValues);
+    }
 
     static setGeneralSettings(newGeneralSettings) {
-        return new Promise((resolve, reject)=>{
-            chrome.storage.sync.set({
-                generalSettings: newGeneralSettings
-            }, () => {
-                resolve();
-            });
-        });
-    }    
-
-    static clearRuleCache() {
-        return new Promise((resolve, reject)=>{
-            chrome.storage.local.set({
-                cachedEntries: {}
-            }, ()=>{
-                resolve();
-            });
-        });
+        return syncSet("generalSettings", newGeneralSettings);
     }
 }
 

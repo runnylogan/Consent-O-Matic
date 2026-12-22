@@ -141,3 +141,17 @@ test("repository and folder cannot walk out of the contents API path", async () 
     await assert.rejects(B.setRemote({ repo: "me/private-rules", dir: "a/../../b" }), /\.\./);
     await B.setRemote({ repo: "me/private-rules", dir: "consent-o-matic" });
 });
+
+test("an existing backup at a newly set target is not overwritten automatically", async () => {
+    const theirs = { sha: "theirs", content: Buffer.from('{"keep":"me"}').toString("base64") };
+    repoFiles.set("other/backup.json", { ...theirs });
+    await GDPRConfig.setCustomRuleLists(rule("ConsentMagic"));
+    await B.setRemote({ ...CFG, dir: "other" });
+    assert.equal(await B.pushRemote(), "held");
+    assert.equal(repoFiles.get("other/backup.json").content, theirs.content);
+    assert.equal((await B.getRemoteStatus()).ok, false);
+    assert.equal(await B.pushRemote({ force: true }), "pushed", "Back up now overwrites on purpose");
+    await GDPRConfig.setCustomRuleLists(rule("Next"));
+    await B.setRemote({});  // saving the same settings again keeps the target trusted
+    assert.equal(await B.pushRemote(), "pushed");
+});

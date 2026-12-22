@@ -38,12 +38,6 @@ export async function loadTemplate(id) {
     return newFragment.children[0];
 }
 
-async function fetchJson(url) {
-    let response = await fetch(url);
-    let json = await response.json();
-    return json;
-}
-
 export function switchView(step) {
     document.querySelector("body").setAttribute("data-view", step);
 }

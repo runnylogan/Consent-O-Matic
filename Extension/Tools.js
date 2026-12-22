@@ -158,61 +158,22 @@ export default class Tools {
     }
 
     static find(options, multiple = false) {
-        let results = [];
-        if (options.parent != null) {
-            let parent = Tools.findElement(options.parent, null, multiple);
-            if (parent != null) {
-                if (parent instanceof Array) {
-                    parent.forEach((p) => {
-                        let targets = Tools.findElement(options.target, p, multiple);
-                        if (targets instanceof Array) {
-                            targets.forEach((target) => {
-                                results.push({
-                                    "parent": p,
-                                    "target": target
-                                });
-                            });
-                        } else {
-                            results.push({
-                                "parent": p,
-                                "target": targets
-                            });
-                        }
-                    });
+        const results = [];
+        const add = (parent) => {
+            for (const target of [].concat(Tools.findElement(options.target, parent, multiple))) {
+                results.push({ parent, target });
+            }
+        };
 
-                    return results;
-                } else {
-                    let targets = Tools.findElement(options.target, parent, multiple);
-                    if (targets instanceof Array) {
-                        targets.forEach((target) => {
-                            results.push({
-                                "parent": parent,
-                                "target": target
-                            });
-                        });
-                    } else {
-                        results.push({
-                            "parent": parent,
-                            "target": targets
-                        });
-                    }
-                }
+        if (options.parent != null) {
+            const parent = Tools.findElement(options.parent, null, multiple);
+            if (parent instanceof Array) {
+                parent.forEach(add);
+                return results;
             }
+            if (parent != null) add(parent);
         } else {
-            let targets = Tools.findElement(options.target, null, multiple);
-            if (targets instanceof Array) {
-                targets.forEach((target) => {
-                    results.push({
-                        "parent": null,
-                        "target": target
-                    });
-                });
-            } else {
-                results.push({
-                    "parent": null,
-                    "target": targets
-                });
-            }
+            add(null);
         }
 
         if (results.length === 0) {

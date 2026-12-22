@@ -1,4 +1,4 @@
-import { CONSENT_TYPE_NAMES, generateRuleFromPicks, discover, visible, uniqueSelector, containerOf, bannerTarget, toggleShown } from "./Discovery.js";
+import { CONSENT_TYPE_NAMES, TOGGLE_SELECTOR, generateRuleFromPicks, uniqueSelector, containerOf, bannerTarget, toggleShown, whereIs } from "./Discovery.js";
 
 // All UI lives in a closed shadow root so page CSS cannot break it and it cannot break the page.
 function createHost() {
@@ -96,6 +96,36 @@ function highlight(target) {
     const old = target.style.outline;
     target.style.setProperty("outline", "3px solid #4f46e5", "important");
     return () => { target.style.outline = old; };
+}
+
+// Small prompt card. buttons = [[id, label, primary]]; resolves with the chosen id.
+export function showChoicePrompt(title, text, buttons) {
+    return new Promise((resolve) => {
+        const host = document.createElement("div");
+        host.style.cssText = "all:initial;position:fixed;z-index:2147483647;right:16px;bottom:16px;";
+        const shadow = host.attachShadow({ mode: "closed" });
+        const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+        shadow.innerHTML = `
+          <style>
+            *{box-sizing:border-box;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+            .card{width:320px;padding:14px 16px;border-radius:16px;background:#fff;color:#1b1f27;font-size:13px;line-height:1.45;
+                  box-shadow:0 12px 40px rgba(16,24,40,.28),0 0 0 1px rgba(16,24,40,.08)}
+            @media (prefers-color-scheme:dark){.card{background:#1d2129;color:#e8ebf2}button.ghost{background:#272c37;color:#e8ebf2;border-color:#394052}}
+            h1{font-size:14px;margin:0 0 4px}p{margin:0 0 12px;color:#667085}
+            button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:8px 12px;cursor:pointer;background:#4f46e5;color:#fff;margin:0 8px 6px 0}
+            button.ghost{background:#fff;color:#344054;border:1px solid #d0d5dd}
+            button:focus-visible{outline:3px solid #9db4ff;outline-offset:2px}
+          </style>
+          <div class="card" role="dialog" aria-label="Consent-O-Matic">
+            <h1>${esc(title)}</h1>
+            <p>${esc(text)}</p>
+            ${buttons.map(([id, label, primary]) => `<button data-id="${esc(id)}" class="${primary ? "" : "ghost"}">${esc(label)}</button>`).join("")}
+          </div>`;
+        document.documentElement.appendChild(host);
+        const finish = (v) => { host.remove(); resolve(v); };
+        shadow.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => finish(b.dataset.id)));
+        shadow.querySelector("button").focus();
+    });
 }
 
 /**
@@ -203,6 +233,7 @@ export function teachMode(hostname) {
                 result.dryRun = picks.problems.length
                     ? { ok: false, detail: picks.problems[0] }
                     : twin ? { ok: false, detail: "Accept and reject are the same button" }
+                    : picks.toggles.length && !picks.save ? { ok: false, detail: "No save button picked: the rule will set the choices and leave saving to you" }
                         : { ok: true, detail: "Built from the elements you picked" };
             }
             resolve(result);
@@ -225,8 +256,10 @@ export function teachMode(hostname) {
             removeHover(); hovered = e.target; removeHover = highlight(hovered);
         }
         // Selectors are recorded now: opening the options can replace or remove the banner.
+        const takeAsPanel = (node) => { picks.panel = containerOf(node); picks.panelSelector = uniqueSelector(picks.panel); };
+        const controlFor = (t) => t.closest("button,[role='button'],a,input") || t;
         const record = (el) => {
-            const where = picks.panel && picks.panel.contains(el) && !picks.banner.contains(el) ? "panel" : "banner";
+            const where = whereIs(el, picks.banner, picks.panel);
             const scope = where === "panel" ? picks.panel : picks.banner;
             const selector = uniqueSelector(el, scope);
             picks.info.set(el, { where, selector });
@@ -234,15 +267,14 @@ export function teachMode(hostname) {
             try { found = scope.querySelectorAll(selector); } catch (e) { /* invalid selector */ }
             if (!found || found.length !== 1 || found[0] !== el) picks.problems.push("Could not build a reliable selector for \"" + (el.textContent || el.tagName).trim().slice(0, 30) + "\"");
         };
-        const TOGGLE = "input[type='checkbox'],input[type='radio'],[role='switch'],[role='checkbox']";
         // What you clicked is often the styled switch (a label or span), not the checkbox the rule has to read and click.
         const toggleInputFor = (t) => {
-            const own = t.closest(TOGGLE) || t.querySelector(TOGGLE);
+            const own = t.closest(TOGGLE_SELECTOR) || t.querySelector(TOGGLE_SELECTOR);
             if (own) return own;
             const control = t.closest("label")?.control;
-            if (control && control.matches(TOGGLE)) return control;
+            if (control && control.matches(TOGGLE_SELECTOR)) return control;
             for (let n = t, i = 0; n && i < 4; n = n.parentElement, i++) {
-                const found = n.querySelectorAll(TOGGLE);
+                const found = n.querySelectorAll(TOGGLE_SELECTOR);
                 if (found.length === 1) return found[0];
                 if (found.length > 1) break;
             }
@@ -252,12 +284,11 @@ export function teachMode(hostname) {
         const reveal = (t) => {
             // Toggles that only appear after this point belong to the group that was opened.
             if (!picks.visibleBeforeReveal) {
-                picks.visibleBeforeReveal = new Set(Array.from(document.querySelectorAll(TOGGLE)).filter(toggleShown));
+                picks.visibleBeforeReveal = new Set(Array.from(document.querySelectorAll(TOGGLE_SELECTOR)).filter(toggleShown));
             }
             const el = t.closest("button,[role='button'],a,summary,[aria-expanded],[aria-controls]") || t;
             if (!picks.panel && !picks.banner.contains(el) && picks.manage) {
-                picks.panel = containerOf(el);
-                picks.panelSelector = uniqueSelector(picks.panel);
+                takeAsPanel(el);
             }
             const again = picks.reveals.findIndex(r => r.el === el);
             if (again >= 0) { picks.reveals.splice(again, 1); return; } // clicked twice: net no change
@@ -270,8 +301,8 @@ export function teachMode(hostname) {
             const s = steps[i];
             const t = e.target;
             if (browsing) { if (picks.banner) reveal(t); return; }
-            if (s.key === "toggle" && picks.banner && !t.closest(TOGGLE) && !t.closest("label")?.querySelector(TOGGLE)
-                && !t.querySelector(TOGGLE) && t.closest("[aria-expanded],summary,[aria-controls]")) {
+            if (s.key === "toggle" && picks.banner && !t.closest(TOGGLE_SELECTOR) && !t.closest("label")?.querySelector(TOGGLE_SELECTOR)
+                && !t.querySelector(TOGGLE_SELECTOR) && t.closest("[aria-expanded],summary,[aria-controls]")) {
                 reveal(t); return;
             }
             if (s.key === "manage") {
@@ -279,7 +310,7 @@ export function teachMode(hostname) {
                 const link = t.closest("a[href]");
                 const leaves = link && !/^(#|javascript:)/i.test(link.getAttribute("href")) && link.target !== "_blank";
                 if (leaves) { e.preventDefault(); e.stopPropagation(); }
-                const el = t.closest("button,[role='button'],a,input") || t;
+                const el = controlFor(t);
                 picks.manage = el; record(el);
                 next();
                 return;
@@ -296,8 +327,7 @@ export function teachMode(hostname) {
             } else if (s.key === "toggle") {
                 const input = toggleInputFor(t);
                 if (!picks.panel && !picks.banner.contains(input)) {
-                    picks.panel = containerOf(input);
-                    picks.panelSelector = uniqueSelector(picks.panel);
+                    takeAsPanel(input);
                 }
                 if (!picks.toggles.find(x => x.el === input)) { record(input); picks.toggles.push({
                     el: input, type: "X",
@@ -306,10 +336,9 @@ export function teachMode(hostname) {
                 }); revealsSincePick = 0; }
                 render();
             } else {
-                const el = t.closest("button,[role='button'],a,input") || t;
+                const el = controlFor(t);
                 if (!picks.panel && !picks.banner.contains(el) && el.isConnected && picks.toggles.length === 0) {
-                    picks.panel = containerOf(el);
-                    picks.panelSelector = uniqueSelector(picks.panel);
+                    takeAsPanel(el);
                 }
                 picks[s.key] = el; record(el);
                 next();
@@ -324,5 +353,3 @@ export function teachMode(hostname) {
         render();
     });
 }
-
-export { discover, visible };

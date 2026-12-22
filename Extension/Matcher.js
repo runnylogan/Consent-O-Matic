@@ -155,6 +155,14 @@ export class CssMatcher extends Matcher {
     }
 }
 
+// A custom switch (<div role="switch">) has no .checked: its state is in aria-checked, which defaults to false.
+function isChecked(el) {
+    if (typeof el.checked !== "boolean" && (el.hasAttribute("aria-checked") || /^(switch|checkbox)$/.test(el.getAttribute("role")))) {
+        return el.getAttribute("aria-checked") === "true";
+    }
+    return el.checked;
+}
+
 export class CheckboxMatcher extends Matcher {
     constructor(config) {
         super(config);
@@ -168,11 +176,13 @@ export class CheckboxMatcher extends Matcher {
             throw new Error("No checkbox found, cannot check state");
         }
 
+        let checked = isChecked(result.target);
+
         if(this.config.negated) {
-            return !result.target.checked;
+            return !checked;
         }
 
-        return result.target.checked;
+        return checked;
     }
 }
 

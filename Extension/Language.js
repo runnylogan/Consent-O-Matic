@@ -1,3 +1,5 @@
+import GDPRConfig from "./GDPRConfig.js";
+
 const translations = {
     "EXTENSION_NAME": {
         "en": "Consent-O-Matic",
@@ -1590,14 +1592,14 @@ const translations = {
 };
 
 export default class Language {
-    static getString(key, subs) {
-        //Find browser language
-        let lang = navigator.language.substring(0, 2);
+    /** Pages await this before translating, so the "debug translations" setting applies. */
+    static async loadDebugSetting() {
+        Language.debugTranslations = (await GDPRConfig.getDebugValues()).debugTranslations;
+    }
 
-        //If no language, assume english
-        if (lang == null) {
-            lang = "en";
-        }
+    static getString(key) {
+        //Find browser language
+        const lang = navigator.language.substring(0, 2);
 
         let result = "[" + key + "-" + lang + "]";
 
@@ -1621,13 +1623,6 @@ export default class Language {
             }
         }
 
-        if (subs != null && Array.isArray(subs)) {
-            for (let i = 1; i < subs.length + 1; i++) {
-                let sub = subs[i];
-                result = result.replace("%" + i + "%", sub);
-            }
-        }
-
         return result;
     }
 
@@ -1637,12 +1632,7 @@ export default class Language {
         }
 
         //Find browser language
-        let lang = navigator.language.substring(0, 2);
-
-        //If no language, assume english
-        if (lang == null) {
-            lang = "en";
-        }
+        const lang = navigator.language.substring(0, 2);
 
         document.querySelector("html").lang = lang;
 
@@ -1654,7 +1644,7 @@ export default class Language {
             let matches = allTextNodes.currentNode.nodeValue.matchAll(regexp);
 
             for (let match of matches) {
-                let translation = Language.getString(match[1], []);
+                let translation = Language.getString(match[1]);
                 allTextNodes.currentNode.nodeValue = allTextNodes.currentNode.nodeValue.replace(match[0], translation);
             }
         }
@@ -1668,7 +1658,7 @@ export default class Language {
                 let matches = attr.value.matchAll(regexp);
 
                 for (let match of matches) {
-                    let translation = Language.getString(match[1], []);
+                    let translation = Language.getString(match[1]);
                     attr.value = attr.value.replace(match[0], translation);
                 }
             });

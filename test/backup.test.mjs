@@ -79,7 +79,7 @@ test("bundled rules seed once, add only missing names, and never resurrect delet
     delete edited.ConsentMagic;
     await GDPRConfig.setCustomRuleLists(edited);
     assert.equal(await seedBundledRules(bundled, 1), 0);                // same version: no resurrection
-    assert.equal(await seedBundledRules(bundled, 2), 1);                // newer bundle version: adds missing again
+    assert.equal(await seedBundledRules(bundled, 2), 0);                // newer bundle version: a deleted rule stays deleted
 });
 
 test("restored settings are filtered to the shapes the extension writes", async () => {
@@ -96,4 +96,58 @@ test("restored settings are filtered to the shapes the extension writes", async 
     assert.equal(cv.A, true); assert.equal(cv.B, false); assert.equal(cv.Z, undefined);
     const gs = await GDPRConfig.getGeneralSettings();
     assert.equal(gs.hideInsteadOfPIP, true); assert.equal(gs.evil, undefined);
+});
+
+test("merge restore leaves consent choices and settings alone", async () => {
+    await GDPRConfig.setConsentValues({ F: false });
+    await GDPRConfig.setGeneralSettings({ hideInsteadOfPIP: false });
+    await applyBackup({ format: "consent-o-matic-backup", version: 1, customRuleLists: rule("r"),
+        consentValues: { F: true }, generalSettings: { hideInsteadOfPIP: true } }, "merge");
+    assert.equal((await GDPRConfig.getConsentValues()).F, false);
+    assert.equal((await GDPRConfig.getGeneralSettings()).hideInsteadOfPIP, false);
+});
+
+test("a bundle update fixes unedited rules, keeps edited ones, and does not bring back deleted ones", async () => {
+    const v = (n, sel) => ({ [n]: { detectors: [{ presentMatcher: [{ type: "css", target: { selector: sel } }] }], methods: [] } });
+    await chrome.storage.local.set({ bundledRulesVersion: 0 });
+    await chrome.storage.local.remove("bundledSeeded");
+    await GDPRConfig.setCustomRuleLists({});
+    await seedBundledRules({ ...v("plain", "#1"), ...v("edited", "#1"), ...v("deleted", "#1") }, 1);
+    const cur = await GDPRConfig.getCustomRuleLists();
+    delete cur.deleted;
+    Object.assign(cur, v("edited", "#mine"));
+    await GDPRConfig.setCustomRuleLists(cur);
+    await seedBundledRules({ ...v("plain", "#2"), ...v("edited", "#2"), ...v("deleted", "#2") }, 2);
+    assert.deepEqual(await GDPRConfig.getCustomRuleLists(), { ...v("plain", "#2"), ...v("edited", "#mine") });
+});
+
+test("an install seeded before the record existed still receives later fixes", async () => {
+    const v = (sel) => ({ old: { detectors: [{ presentMatcher: [{ type: "css", target: { selector: sel } }] }], methods: [] } });
+    await chrome.storage.local.set({ bundledRulesVersion: 2 });
+    await chrome.storage.local.remove("bundledSeeded");
+    await GDPRConfig.setCustomRuleLists(v("#1"));
+    await seedBundledRules(v("#1"), 2);
+    await seedBundledRules(v("#2"), 3);
+    assert.deepEqual(await GDPRConfig.getCustomRuleLists(), v("#2"));
+});
+
+test("an install seeded before the record existed gets a fix even when it skips straight to a newer bundle", async () => {
+    const { default: fs } = await import("node:fs");
+    const shipped = JSON.parse(fs.readFileSync(new URL("../Extension/custom-rules.json", import.meta.url)));
+    delete shipped.$schema;
+    await chrome.storage.local.set({ bundledRulesVersion: 2 });
+    await chrome.storage.local.remove("bundledSeeded");
+    await GDPRConfig.setCustomRuleLists(shipped);
+    const fixed = { ...shipped, BBC: { ...shipped.BBC, methods: [] } };
+    await seedBundledRules(fixed, 3);
+    assert.deepEqual((await GDPRConfig.getCustomRuleLists()).BBC, fixed.BBC);
+});
+
+test("seeding stores its record and version in one write", async () => {
+    const real = chrome.storage.local.set, writes = [];
+    chrome.storage.local.set = (obj, cb) => { writes.push(Object.keys(obj)); real(obj, cb); };
+    await chrome.storage.local.remove("bundledSeeded");
+    await seedBundledRules(rule("one-write"), 99);
+    chrome.storage.local.set = real;
+    assert.ok(writes.some((k) => k.includes("bundledSeeded") && k.includes("bundledRulesVersion")), JSON.stringify(writes));
 });

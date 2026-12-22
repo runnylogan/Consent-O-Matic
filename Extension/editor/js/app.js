@@ -14,9 +14,18 @@ let ctrlPressed = false;
 
 let undoQueue = [];
 
+let loadedCmp = null;
+
 document.addEventListener("keydown", (evt) => {
     if (evt.key === "Control") {
         ctrlPressed = true;
+    }
+});
+
+document.addEventListener("keydown", (evt) => {
+    if (loadedCmp && ctrlPressed && evt.key === "s") {
+        evt.preventDefault();
+        saveCmp(loadedCmp);
     }
 });
 
@@ -130,7 +139,7 @@ function reloadSelectors() {
 
 reloadSelectors();
 
-function loadFromJson(json, selectDom, skipAhead = false) {
+function loadFromJson(json, selectDom) {
     selectDom.innerHTML = "";
     Object.keys(json).forEach((key) => {
         let option = document.createElement("option");
@@ -143,28 +152,13 @@ document.querySelector(".newButton").addEventListener("click", () => {
     usedNew = true;
 
     loadTemplate("cmp").then(async (cmpDom) => {
-        let hide = await loadTemplate("method");
-        hide.querySelector("[data-bind='name']").textContent = Language.getString("HIDE_CMP");
-        hide.querySelector("[data-bind='name']").setAttribute("data-bind-method-name", "HIDE_CMP");
-        let open = await loadTemplate("method");
-        open.querySelector("[data-bind='name']").textContent = Language.getString("OPEN_OPTIONS");
-        open.querySelector("[data-bind='name']").setAttribute("data-bind-method-name", "OPEN_OPTIONS");
-        let consent = await loadTemplate("method");
-        consent.querySelector("[data-bind='name']").textContent = Language.getString("DO_CONSENT");
-        consent.querySelector("[data-bind='name']").setAttribute("data-bind-method-name", "DO_CONSENT");
-        let save = await loadTemplate("method");
-        save.querySelector("[data-bind='name']").textContent = Language.getString("SAVE_CONSENT");
-        save.querySelector("[data-bind='name']").setAttribute("data-bind-method-name", "SAVE_CONSENT");
-
-        let utility = await loadTemplate("method");
-        utility.querySelector("[data-bind='name']").textContent = Language.getString("UTILITY");
-        utility.querySelector("[data-bind='name']").setAttribute("data-bind-method-name", "UTILITY");
-
-        cmpDom.querySelector("[data-plug='method']").appendChild(hide);
-        cmpDom.querySelector("[data-plug='method']").appendChild(open);
-        cmpDom.querySelector("[data-plug='method']").appendChild(consent);
-        cmpDom.querySelector("[data-plug='method']").appendChild(save);
-        cmpDom.querySelector("[data-plug='method']").appendChild(utility);
+        for (const name of ["HIDE_CMP", "OPEN_OPTIONS", "DO_CONSENT", "SAVE_CONSENT", "UTILITY"]) {
+            const method = await loadTemplate("method");
+            const title = method.querySelector("[data-bind='name']");
+            title.textContent = Language.getString(name);
+            title.setAttribute("data-bind-method-name", name);
+            cmpDom.querySelector("[data-plug='method']").appendChild(method);
+        }
 
         loadFromDom(cmpDom, Language.getString("MY_CMP"));
     }).catch((e) => {
@@ -179,49 +173,10 @@ document.querySelector("#selectCmp").addEventListener("click", () => {
 });
 
 function loadFromCmpJson(json, selectedKey) {
-    if (json.methods.find((elm) => {
-        return elm.name === "HIDE_CMP";
-    }) == null) {
-        json.methods.push({
-            "name": "HIDE_CMP",
-            "action": null
-        });
-    }
-
-    if (json.methods.find((elm) => {
-        return elm.name === "UTILITY";
-    }) == null) {
-        json.methods.push({
-            "name": "UTILITY",
-            "action": null
-        });
-    }
-
-    if (json.methods.find((elm) => {
-        return elm.name === "OPEN_OPTIONS";
-    }) == null) {
-        json.methods.push({
-            "name": "OPEN_OPTIONS",
-            "action": null
-        });
-    }
-
-    if (json.methods.find((elm) => {
-        return elm.name === "DO_CONSENT";
-    }) == null) {
-        json.methods.push({
-            "name": "DO_CONSENT",
-            "action": null
-        });
-    }
-
-    if (json.methods.find((elm) => {
-        return elm.name === "SAVE_CONSENT";
-    }) == null) {
-        json.methods.push({
-            "name": "SAVE_CONSENT",
-            "action": null
-        });
+    for (const name of ["HIDE_CMP", "UTILITY", "OPEN_OPTIONS", "DO_CONSENT", "SAVE_CONSENT"]) {
+        if (!json.methods.some((method) => method.name === name)) {
+            json.methods.push({ name, action: null });
+        }
     }
 
     JsonParser.parseCmp(json).then((cmpDom) => {
@@ -246,12 +201,7 @@ function loadFromDom(cmpDom, name) {
         saveCmp(cmpDom);
     });
 
-    document.addEventListener("keydown", (evt) => {
-        if (ctrlPressed && evt.key === "s") {
-            evt.preventDefault();
-            saveCmp(cmpDom);
-        };
-    });
+    loadedCmp = cmpDom;
 
     let exportButton = document.querySelector(".step3 .export");
 
@@ -436,17 +386,12 @@ async function handleDrop(draggable, dropTarget, hoverElm, type) {
         insertElement = null;
     }
 
-    if (insertElement != null && !insertElement.matches("[data-type='" + type + "']")) {
-        insertElement = null;
-    }
-
     if (dropTarget.matches(".trashcan")) {
         undoQueue.push({
             parent: draggable.parentNode,
             nextSibling: draggable.nextSibling,
             element: draggable
         });
-        let savedParent = draggable.parentNode;
         draggable.parentNode.removeChild(draggable);
         return;
     }
@@ -516,26 +461,6 @@ async function handleDrop(draggable, dropTarget, hoverElm, type) {
     setupDragging();
 }
 
-function combineRules() {
-    chrome.runtime.sendMessage("GetRuleList", (fetchedRules) => {
-        chrome.runtime.sendMessage("GetCustomRuleList", (customRules) => {
-            // Concat rule-lists to engine config in order
-            let config = Object.assign({}, ...fetchedRules, customRules);
-
-            copyToClipboard(JSON.stringify(config, null, 2));
-        });
-    });
-}
-
-function copyToClipboard(str) {
-    const el = document.createElement('textarea');
-    el.value = str;
-    document.body.appendChild(el);
-    el.select();
-    document.execCommand('copy');
-    document.body.removeChild(el);
-};
-
 function updateTitles() {
     document.querySelectorAll("div[data-fold-name]").forEach((div)=>{
         let extraFoldName = "";
@@ -582,6 +507,7 @@ document.querySelector("button.addmethod").addEventListener("click", async ()=>{
     }
 });
 
-window.addEventListener("DOMContentLoaded", ()=>{
+window.addEventListener("DOMContentLoaded", async ()=>{
+    await Language.loadDebugSetting();
     Language.doLanguage();
 });

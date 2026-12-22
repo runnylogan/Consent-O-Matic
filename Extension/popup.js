@@ -61,7 +61,8 @@ if (frontTab){
         });
     });
 
-    window.addEventListener("DOMContentLoaded", ()=>{
+    window.addEventListener("DOMContentLoaded", async ()=>{
+        await Language.loadDebugSetting();
         Language.doLanguage();
     });
 }

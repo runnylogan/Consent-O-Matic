@@ -6,7 +6,10 @@
 
 const BANNER_WORDS = /\b(cookie|cookies|consent|gdpr|privacy|tracking|ccpa|cmp)\b/i;
 const BUTTON_SELECTOR = "button, [role='button'], a[href], input[type='button'], input[type='submit'], summary";
-const TOGGLE_SELECTOR = "input[type='checkbox'], input[type='radio'], [role='switch'], [role='checkbox']";
+export const TOGGLE_SELECTOR = "input[type='checkbox'], input[type='radio'], [role='switch'], [role='checkbox']";
+
+const BANNER_WORDS_ALL = new RegExp(BANNER_WORDS, "gi");
+const DIALOG_SELECTOR = "dialog, [role='dialog'], [role='alertdialog'], [aria-modal='true']";
 
 const VENDOR_LIST = /\b(vendors?|partners?|suppliers?|third[- ]parties|companies)\b/i;
 
@@ -183,6 +186,12 @@ function hostMatcher(hostname) {
     return { type: "url", regexp: true, url: ["^(?:[a-z-]+://)?" + escapeRegExp(hostname) + "(:\\d+)?([/?#]|$)"] };
 }
 
+/** Rules saved by earlier builds required "scheme://" before the host, which the engine never supplies. */
+export function upgradeGeneratedRule(rule) {
+    const json = JSON.stringify(rule);
+    return json.includes("^[a-z-]+://") ? JSON.parse(json.split("^[a-z-]+://").join("^(?:[a-z-]+://)?")) : rule;
+}
+
 /** presentMatcher/showingMatcher target for a banner; generic selectors get a text filter so they only match cookie banners. */
 export function bannerTarget(banner, selector, extra = {}) {
     const target = { selector, ...extra };
@@ -200,7 +209,7 @@ export function findBannerCandidates(doc = document, { maxText = 6000 } = {}) {
     const seen = new Set();
 
     const roots = doc.querySelectorAll(
-        "dialog, [role='dialog'], [role='alertdialog'], [aria-modal='true'], " +
+        DIALOG_SELECTOR + ", " +
         "[id*='cookie' i], [class*='cookie' i], [id*='consent' i], [class*='consent' i], " +
         "[id*='gdpr' i], [class*='gdpr' i], [id*='privacy' i], [class*='privacy' i], [id*='cmp' i], [class*='cmp' i], " +
         "body > div, body > section, body > aside"
@@ -218,19 +227,19 @@ export function findBannerCandidates(doc = document, { maxText = 6000 } = {}) {
     for (const el of found) {
         if (seen.has(el) || !visible(el)) continue;
         seen.add(el);
+        if (!el.querySelector(BUTTON_SELECTOR)) continue;
         const text = cleanText(el);
         if (text.length < 20 || text.length > maxText) continue;
+        const keywordHits = (text.match(BANNER_WORDS_ALL) || []).length;
+        if (keywordHits === 0) continue;
 
         const style = el.ownerDocument.defaultView.getComputedStyle(el);
-        const buttons = el.querySelectorAll(BUTTON_SELECTOR).length;
-        if (buttons === 0) continue;
 
         let score = 0;
-        const keywordHits = (text.match(new RegExp(BANNER_WORDS, "gi")) || []).length;
         score += Math.min(keywordHits, 5) * 2;
         if (/fixed|sticky/.test(style.position)) score += 3;
         if (parseInt(style.zIndex, 10) > 100) score += 2;
-        if (el.matches("dialog, [role='dialog'], [role='alertdialog'], [aria-modal='true']")) score += 2;
+        if (el.matches(DIALOG_SELECTOR)) score += 2;
         if (/cookie|consent|gdpr|cmp/i.test(el.id + " " + el.className)) score += 3;
         if (el.querySelector(TOGGLE_SELECTOR)) score += 1;
         // Prefer tighter containers over full-page wrappers.
@@ -238,7 +247,6 @@ export function findBannerCandidates(doc = document, { maxText = 6000 } = {}) {
         // Penalise huge page wrappers
         if (el === el.ownerDocument.body) score -= 10;
 
-        if (keywordHits === 0) continue;
         candidates.push({ el, score, text: text.slice(0, 300) });
     }
 
@@ -250,10 +258,10 @@ export function findBannerCandidates(doc = document, { maxText = 6000 } = {}) {
 
 // ---------- Control classification ----------
 
-export function classifyButtons(root) {
+export function classifyButtons(root, { hidden = false } = {}) {
     const out = { acceptAll: [], rejectAll: [], save: [], manage: [], other: [] };
     for (const el of root.querySelectorAll(BUTTON_SELECTOR)) {
-        if (!visible(el)) continue;
+        if (!hidden && !visible(el)) continue;
         const text = cleanText(el);
         if (!text || text.length > 80) continue;
 
@@ -326,15 +334,15 @@ function inVendorList(el, root) {
     return VENDOR_TOKEN.test(el.id || "");
 }
 
+const isNecessary = (el, label) => el.disabled || el.getAttribute("aria-disabled") === "true" || TEXT.necessary.test(label);
+const isHidden = (el) => !visible(el) && !visible(el.parentElement);
+
 export function classifyToggles(root) {
     const toggles = [];
     for (const el of root.querySelectorAll(TOGGLE_SELECTOR)) {
         if (inVendorList(el, root)) continue;
         const label = labelFor(el);
-        const disabled = el.disabled || el.getAttribute("aria-disabled") === "true";
-        const necessary = disabled || TEXT.necessary.test(label);
-        const type = categoryFor(el, label);
-        toggles.push({ el, label, type, necessary, hidden: !visible(el) && !visible(el.parentElement) });
+        toggles.push({ el, label, type: categoryFor(el, label), necessary: isNecessary(el, label), hidden: isHidden(el) });
     }
     return toggles;
 }
@@ -351,6 +359,22 @@ export function ruleNameFor(hostname, banner) {
     return `auto:${hostname}:${cls}`.slice(0, 80);
 }
 
+/** Which buttons a rule with no toggles presses. accept and reject are click actions, either may be missing. */
+function binaryActions(accept, reject) {
+    if (accept && reject) return [{ type: "ifallowall", trueAction: accept, falseAction: reject }];
+    if (reject) return [{ type: "ifallownone", trueAction: reject }];
+    // Only an accept button: press it only if the user allows everything.
+    return accept ? [{ type: "ifallowall", trueAction: accept }] : [];
+}
+
+const asAction = (list) => list.length === 1 ? list[0] : { type: "list", actions: list };
+
+/** targetFor(extra) is the css target for the banner. */
+const detectorsFor = (hostname, targetFor) => [{
+    presentMatcher: [hostMatcher(hostname), { type: "css", target: targetFor() }],
+    showingMatcher: [{ type: "css", target: targetFor({ displayFilter: true }) }]
+}];
+
 /**
  * Analyse the banner and return { rule, name, analysis } or null if no usable controls.
  */
@@ -362,9 +386,13 @@ export function generateRule(banner, hostname) {
     const first = (list) => list[0];
     const accept = first(buttons.acceptAll);
     const reject = first(buttons.rejectAll);
-    const save = first(buttons.save);
+    // A closed panel's own save button is hidden along with its toggles.
+    const hiddenToggles = toggles.length > 0 && toggles.every(t => t.hidden);
+    const save = first(buttons.save) || (hiddenToggles ? first(classifyButtons(banner, { hidden: true }).save) : undefined);
     // A vendor or partner list is a separate screen of per-company switches, not the purposes the user chooses between.
     const manage = first(buttons.manage.filter(b => !VENDOR_LIST.test(b.text)));
+    // Hidden choices that nothing here can save: leave them, and offer to open the panel and read it.
+    const unreadable = hiddenToggles && !save;
 
     const analysis = {
         bannerSelector,
@@ -379,16 +407,15 @@ export function generateRule(banner, hostname) {
     const methods = [];
     const parent = { selector: bannerSelector };
 
-    // OPEN_OPTIONS: only when toggles exist but are not yet visible.
-    const hiddenToggles = toggles.length > 0 && toggles.every(t => t.hidden);
-    if (manage && (hiddenToggles || (toggles.length === 0 && !reject))) {
+    // OPEN_OPTIONS: only when toggles exist but are not yet visible. A rule with no choices to set must never open the panel.
+    if (manage && hiddenToggles && !unreadable) {
         methods.push({
             name: "OPEN_OPTIONS",
             action: { type: "click", parent, target: sel(manage.el, banner) }
         });
     }
 
-    const visibleToggles = toggles.filter(t => !t.hidden || hiddenToggles);
+    const visibleToggles = unreadable ? [] : toggles.filter(t => !t.hidden || hiddenToggles);
 
     if (visibleToggles.length > 0) {
         // Granular path: one consent per toggle, then save.
@@ -400,60 +427,44 @@ export function generateRule(banner, hostname) {
         methods.push({ name: "DO_CONSENT", action: { type: "consent", consents } });
         analysis.toggles = visibleToggles.map(t => ({ label: t.label, type: t.type, hidden: t.hidden }));
 
-        const saveBtn = save || reject || accept;
-        if (saveBtn) {
+        // Only a real save button: "Accept all" or "Reject all" here would override the choices just set.
+        if (save) {
             methods.push({
                 name: "SAVE_CONSENT",
-                action: { type: "click", parent, target: sel(saveBtn.el, banner) }
+                action: { type: "click", parent, target: sel(save.el, banner) }
             });
         }
         analysis.confidence = save ? 0.85 : 0.6;
     } else {
         // Binary path: choose accept-all or reject-all depending on the user's settings.
         analysis.toggles = [];
-        const actions = [];
         if (accept && reject && uniqueSelector(accept.el, banner) === uniqueSelector(reject.el, banner)) return null;
-        if (accept && reject) {
-            actions.push({
-                type: "ifallowall",
-                trueAction: { type: "click", parent, target: sel(accept.el, banner) },
-                falseAction: { type: "click", parent, target: sel(reject.el, banner) }
-            });
-        } else if (reject) {
-            actions.push({
-                type: "ifallownone",
-                trueAction: { type: "click", parent, target: sel(reject.el, banner) }
-            });
-        } else if (accept) {
-            // Only an accept button exists: only press it if the user allows everything.
-            actions.push({
-                type: "ifallowall",
-                trueAction: { type: "click", parent, target: sel(accept.el, banner) }
-            });
-        }
-        methods.push({ name: "SAVE_CONSENT", action: { type: "list", actions } });
+        const press = (b) => b && { type: "click", parent, target: sel(b.el, banner) };
+        const actions = binaryActions(press(accept), press(reject));
+        if (actions.length) methods.push({ name: "SAVE_CONSENT", action: { type: "list", actions } });
         analysis.confidence = accept && reject ? 0.8 : 0.5;
     }
 
-    methods.push({
-        name: "HIDE_CMP",
-        action: { type: "hide", target: { selector: bannerSelector } }
-    });
+    // Choices with no way to save them: the banner stays on screen for the user to finish.
+    // With nothing that records a decision, hiding would only sweep the banner out of sight.
+    if (methods.some(m => m.name === "SAVE_CONSENT")) {
+        methods.push({
+            name: "HIDE_CMP",
+            action: { type: "hide", target: { selector: bannerSelector } }
+        });
+    }
 
     const name = ruleNameFor(hostname, banner);
     const rule = {
         [name]: {
-            detectors: [{
-                presentMatcher: [hostMatcher(hostname), { type: "css", target: bannerTarget(banner, bannerSelector) }],
-                showingMatcher: [{ type: "css", target: bannerTarget(banner, bannerSelector, { displayFilter: true }) }]
-            }],
+            detectors: detectorsFor(hostname, (extra) => bannerTarget(banner, bannerSelector, extra)),
             methods
         }
     };
 
     const result = { name, rule, analysis };
     // A control that opens more options but no visible toggles: the runner should offer to open it and read the choices.
-    if (manage && toggles.length === 0) { result.needsOptions = true; result.manageEl = manage.el; }
+    if (manage && (toggles.length === 0 || unreadable)) { result.needsOptions = true; result.manageEl = manage.el; }
     return result;
 }
 
@@ -465,6 +476,18 @@ export function discover(doc = document, hostname = location.hostname) {
         if (result) return { ...result, banner: c.el, score: c.score };
     }
     return null;
+}
+
+const GENERATED = /^(?:auto|taught):/;
+export const isGeneratedName = (name) => GENERATED.test(name);
+/** The site a generated rule was made for, or undefined for any other rule. */
+export const generatedHost = (name) => /^(?:auto|taught):([^:]+):/.exec(name)?.[1];
+
+/** A rule we built that sets the choices but has no save step: the banner staying on screen is expected. */
+export function leavesSavingToUser(name, rule) {
+    return isGeneratedName(name) && !name.endsWith(":open")
+        && rule.methods.some(m => m.name === "DO_CONSENT" && m.action)
+        && !rule.methods.some(m => m.name === "SAVE_CONSENT" && m.action);
 }
 
 /**
@@ -491,6 +514,8 @@ function parentToggles(toggles) {
     return parents;
 }
 
+export const whereIs = (el, banner, panel) => panel && panel.contains(el) && !banner.contains(el) ? "panel" : "banner";
+
 export function generateRuleFromPicks(picks, hostname) {
     const banner = picks.banner;
     // Teach mode records selectors while the page is still as the user saw it (opening the options can replace the banner).
@@ -500,7 +525,7 @@ export function generateRuleFromPicks(picks, hostname) {
     const parents = { banner: { selector: bannerSelector }, panel: panelSelector && { selector: panelSelector } };
     const act = (el) => {
         const known = picks.info && picks.info.get(el);
-        const where = known ? known.where : (panel && panel.contains(el) && !banner.contains(el) ? "panel" : "banner");
+        const where = known ? known.where : whereIs(el, banner, panel);
         const selector = known ? known.selector : uniqueSelector(el, where === "panel" ? panel : banner);
         return { parent: parents[where] || parents.banner, target: { selector } };
     };
@@ -523,7 +548,7 @@ export function generateRuleFromPicks(picks, hostname) {
         if (toggles.length) steps.push(wait(toggles[0]));
         reveals.forEach(r => steps.push(click(r.el)));
         if (reveals.length && toggles.length > 1) steps.push(wait(toggles[toggles.length - 1]));
-        methods.push({ name: "OPEN_OPTIONS", action: steps.length === 1 ? steps[0] : { type: "list", actions: steps } });
+        methods.push({ name: "OPEN_OPTIONS", action: asAction(steps) });
     }
 
     if (picks.toggles && picks.toggles.length) {
@@ -538,25 +563,18 @@ export function generateRuleFromPicks(picks, hostname) {
                 }))
             }
         });
-        const saveEl = picks.save || picks.reject || picks.accept;
-        if (saveEl) methods.push({ name: "SAVE_CONSENT", action: click(saveEl) });
+        if (picks.save) methods.push({ name: "SAVE_CONSENT", action: click(picks.save) });
     } else {
-        const actions = [];
-        if (picks.accept && picks.reject) {
-            actions.push({ type: "ifallowall", trueAction: click(picks.accept), falseAction: click(picks.reject) });
-        } else if (picks.reject) {
-            actions.push({ type: "ifallownone", trueAction: click(picks.reject) });
-        } else if (picks.accept) {
-            actions.push({ type: "ifallowall", trueAction: click(picks.accept) });
-        } else {
-            return null;
-        }
+        const actions = binaryActions(picks.accept && click(picks.accept), picks.reject && click(picks.reject));
+        if (!actions.length) return null;
         methods.push({ name: "SAVE_CONSENT", action: { type: "list", actions } });
     }
 
     const hides = [{ type: "hide", target: { selector: bannerSelector } }];
     if (panelSelector) hides.push({ type: "hide", target: { selector: panelSelector } });
-    methods.push({ name: "HIDE_CMP", action: hides.length === 1 ? hides[0] : { type: "list", actions: hides } });
+    if (!toggleList.length || picks.save) {
+        methods.push({ name: "HIDE_CMP", action: asAction(hides) });
+    }
 
     const name = ruleNameFor(hostname, banner).replace("auto:", "taught:");
     return {
@@ -564,10 +582,7 @@ export function generateRuleFromPicks(picks, hostname) {
         name,
         rule: {
             [name]: {
-                detectors: [{
-                    presentMatcher: [hostMatcher(hostname), { type: "css", target: bannerTargetFor() }],
-                    showingMatcher: [{ type: "css", target: bannerTargetFor({ displayFilter: true }) }]
-                }],
+                detectors: detectorsFor(hostname, bannerTargetFor),
                 methods
             }
         },
@@ -588,14 +603,15 @@ export function generateRuleFromPicks(picks, hostname) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function panelWithToggles(root) {
-    return classifyToggles(root).some(t => !t.necessary && !t.hidden);
+    return Array.from(root.querySelectorAll(TOGGLE_SELECTOR))
+        .some(el => !inVendorList(el, root) && !isNecessary(el, labelFor(el)) && !isHidden(el));
 }
 
 /** After clicking "more options": find the container that now shows the toggles. */
 export function findOptionsPanel(doc, original) {
     if (original && original.isConnected && visible(original) && panelWithToggles(original)) return original;
     for (const c of findBannerCandidates(doc, { maxText: 40000 })) if (panelWithToggles(c.el)) return c.el;
-    for (const d of doc.querySelectorAll("dialog, [role='dialog'], [role='alertdialog'], [aria-modal='true']")) {
+    for (const d of doc.querySelectorAll(DIALOG_SELECTOR)) {
         if (visible(d) && panelWithToggles(d)) return d;
     }
     return null;
@@ -632,7 +648,7 @@ export async function exploreOptions(result, doc = document, hostname = location
     if (!opened) return null;
     const open = opened.rule[opened.name].methods;
     const consent = open.find(m => m.name === "DO_CONSENT");
-    if (!consent || consent.action.type !== "consent") return null;
+    if (!consent || consent.action.type !== "consent" || !open.some(m => m.name === "SAVE_CONSENT")) return null;
 
     const first = result.rule[result.name];
     const hides = [{ type: "hide", target: { selector: bannerSelector } }];
@@ -640,7 +656,7 @@ export async function exploreOptions(result, doc = document, hostname = location
     if (panelHide && panelHide.action.target.selector !== bannerSelector) hides.push(panelHide.action);
 
     const methods = [
-        { name: "HIDE_CMP", action: hides.length === 1 ? hides[0] : { type: "list", actions: hides } },
+        { name: "HIDE_CMP", action: asAction(hides) },
         { name: "OPEN_OPTIONS", action: openAction },
         ...open.filter(m => m.name === "DO_CONSENT" || m.name === "SAVE_CONSENT")
     ];
@@ -691,14 +707,14 @@ export async function expandSections(panel, doc, { timeout = 3000, interval = 15
     return {
         toggles: all.map(t => ({ el: t.el, type: "X", child: closed.has(t.el), shown: !inClosedSection(t.el) })).filter(t => t.shown || !t.child),
         reveals,
-        save: (buttons.save[0] || buttons.rejectAll[0] || buttons.acceptAll[0] || {}).el,
+        save: buttons.save[0]?.el,
         opened: Array.from(closed).filter(el => !inClosedSection(el)).length
     };
 }
 
 /** Build the finished rule from an options panel whose sections were expanded, reusing the taught-rule builder. */
 function ruleFromExpanded(result, expanded, panel, hostname) {
-    if (!expanded.opened) return null;
+    if (!expanded.opened || !expanded.save) return null;
     const banner = result.banner;
     const bannerSelector = result.analysis.bannerSelector;
     const panelSelector = uniqueSelector(panel);

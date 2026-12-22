@@ -1,5 +1,7 @@
 import GDPRConfig from './GDPRConfig.js';
-import { scheduleBackup, pushRemote, seedBundledRules, dropGistConfig } from './Backup.js';
+import { scheduleBackup, pushRemote, seedBundledRules, needsSeeding, dropGistConfig } from './Backup.js';
+import { localGet, localSet } from './storage.js';
+import { generatedHost } from './Discovery.js';
 
 const STATUS = {
     "INIT": 0,
@@ -44,62 +46,47 @@ chrome.runtime.onMessage.addListener(function (message, sender, reply) {
         case "AddCustomRule": {
             let newRule = JSON.parse(message.substring(message.indexOf("|")+1));
 
-            GDPRConfig.getCustomRuleLists().then((customRules)=>{
+            GDPRConfig.updateCustomRuleLists((customRules)=>{
                 // A rule discovery or teach mode builds replaces the earlier ones it built for the same site, so old
                 // attempts cannot run first and get in the way. (Openers end in ":open" and are added after their rule.)
                 const [newName] = Object.keys(newRule);
-                const m = /^(?:auto|taught):([^:]+):/.exec(newName || "");
-                if (m && !newName.endsWith(":open")) {
+                const host = generatedHost(newName || "");
+                if (host && !newName.endsWith(":open")) {
                     Object.keys(customRules).forEach((key) => {
-                        const k = /^(?:auto|taught):([^:]+):/.exec(key);
-                        if (k && k[1] === m[1] && key !== newName) delete customRules[key];
+                        if (generatedHost(key) === host && key !== newName) delete customRules[key];
                     });
                 }
-                let combinedCustomRules = Object.assign({}, customRules, newRule);
+                return Object.assign({}, customRules, newRule);
+            }).finally(()=>reply());
 
-                GDPRConfig.setCustomRuleLists(combinedCustomRules);
-            });
-
-            return false;
+            return true;
         }
 
         case "DeleteCustomRule": {
             let deleteRule = message.substring(message.indexOf("|")+1);
 
-            GDPRConfig.getCustomRuleLists().then((customRules)=>{
+            GDPRConfig.updateCustomRuleLists((customRules)=>{
                 delete customRules[deleteRule];
-
-                GDPRConfig.setCustomRuleLists(customRules).then(()=>{
-                    reply();
-                });
-            });
+                return customRules;
+            }).finally(()=>reply());
 
             return true;
         }
 
         case "CMPError": {
-            if(tabStatusMap.get(sender.tab.id) !== STATUS.HANDLED) {
-                setBadgeCheckmark("\u2717", sender.tab.id);
-                tabStatusMap.set(sender.tab.id, STATUS.ERROR);
-            }
+            setUnlessHandled(sender.tab.id, "\u2717", STATUS.ERROR);
 	    reply();
             return false;
         }
 
         case "NothingFound": {
-            if(tabStatusMap.get(sender.tab.id) !== STATUS.HANDLED) {
-                setBadgeCheckmark("", sender.tab.id);
-                tabStatusMap.set(sender.tab.id, STATUS.NOTHING);
-            }
+            setUnlessHandled(sender.tab.id, "", STATUS.NOTHING);
 	    reply();
             return false;
         }
 
         case "Searching": {
-            if(tabStatusMap.get(sender.tab.id) !== STATUS.HANDLED) {
-                setBadgeCheckmark("\uD83D\uDD0E", sender.tab.id);
-                tabStatusMap.set(sender.tab.id, STATUS.SEARCHING);
-            }
+            setUnlessHandled(sender.tab.id, "\uD83D\uDD0E", STATUS.SEARCHING);
 	    reply();
             return false;
         }
@@ -139,6 +126,13 @@ chrome.runtime.onMessage.addListener(function (message, sender, reply) {
     }
 });
 
+// A tab that has been handled keeps its tick whatever its other frames report.
+function setUnlessHandled(tabId, badge, status) {
+    if (tabStatusMap.get(tabId) === STATUS.HANDLED) return;
+    setBadgeCheckmark(badge, tabId);
+    tabStatusMap.set(tabId, status);
+}
+
 function setBadgeCheckmark(text, id) {
     if (chrome.browserAction){
         if (chrome.browserAction.setBadgeText){
@@ -172,6 +166,7 @@ function fetchRules(forceUpdate) {
 
             chrome.storage.local.get({ cachedEntries: {} }, async function ({ cachedEntries: cachedEntries }) {
                 let rules = [];
+                let changed = false;
                 for (let ruleList of ruleLists) {
                     let entry = cachedEntries[ruleList];
 
@@ -183,7 +178,7 @@ function fetchRules(forceUpdate) {
                         let theList = await fetchRulesList(ruleList);
 
                         if(theList != null) {
-                            let storedEntry = {};
+                            changed = true;
                             rules.push(theList);
                             cachedEntries[ruleList] = {
                                 timestamp: Date.now() / 1000,
@@ -201,6 +196,8 @@ function fetchRules(forceUpdate) {
                     }
                 }
 
+                // A pure cache hit must not rewrite the whole cache: every frame of every page asks for the rules.
+                if (!changed) return resolve(rules);
                 chrome.storage.local.set({
                     cachedEntries: cachedEntries
                 }, () => {
@@ -219,12 +216,10 @@ const ACTIVITY_KEY = "handledLog";
 const ACTIVITY_MAX = 30;
 function recordActivity(json, tabUrl) {
     let host = "";
-    try { host = new URL(json.url || tabUrl).hostname; } catch (e) { /* keep empty */ }
+    // The content script sends the bare host (perhaps with a port), not a full URL.
+    try { host = new URL(json.url ? "https://" + json.url : tabUrl).hostname; } catch (e) { /* keep empty */ }
     const entry = { time: Date.now(), host, cmp: json.cmp, source: json.source || "", clicks: json.clicks || 0, consentTypes: json.consentTypes || {} };
-    chrome.storage.local.get({ [ACTIVITY_KEY]: [] }, (r) => {
-        const log = [entry, ...r[ACTIVITY_KEY]].slice(0, ACTIVITY_MAX);
-        chrome.storage.local.set({ [ACTIVITY_KEY]: log });
-    });
+    localGet(ACTIVITY_KEY, []).then((log) => localSet(ACTIVITY_KEY, [entry, ...log].slice(0, ACTIVITY_MAX)));
 }
 
 const isRule = (v) => v && typeof v === "object" && Array.isArray(v.detectors);
@@ -244,9 +239,9 @@ async function forceRuleUpdate() {
         total += rules;
     }
     // Keep the old cache for lists that failed to fetch; replace the rest.
-    const old = await new Promise((r) => chrome.storage.local.get({ cachedEntries: {} }, (v) => r(v.cachedEntries)));
+    const old = await localGet("cachedEntries", {});
     for (const l of lists) if (!l.ok && old[l.url]) cachedEntries[l.url] = old[l.url];
-    await new Promise((r) => chrome.storage.local.set({ cachedEntries }, r));
+    await localSet("cachedEntries", cachedEntries);
     const custom = Object.keys(await GDPRConfig.getCustomRuleLists()).length;
     return { lists, total, custom };
 }
@@ -320,6 +315,7 @@ dropGistConfig().catch((e) => console.warn("Could not clear old gist settings:",
 const BUNDLED_RULES_VERSION = 2; // 2: google_cwiz override with a working hide step
 (async () => {
     try {
+        if (!await needsSeeding(BUNDLED_RULES_VERSION)) return;
         const bundled = await (await fetch(chrome.runtime.getURL("custom-rules.json"))).json();
         await seedBundledRules(bundled, BUNDLED_RULES_VERSION);
     } catch (e) {

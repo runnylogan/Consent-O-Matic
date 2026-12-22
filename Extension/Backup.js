@@ -1,7 +1,9 @@
 import GDPRConfig from "./GDPRConfig.js";
+import { localGet, localSet, localSetAll, localRemove } from "./storage.js";
 
 export const BACKUP_FORMAT = "consent-o-matic-backup";
 export const BACKUP_VERSION = 1;
+const isCompleteRule = (r) => Boolean(r) && Array.isArray(r.detectors) && Array.isArray(r.methods);
 const SNAPSHOT_KEY = "ruleBackups";
 const MAX_SNAPSHOTS = 10;
 
@@ -21,7 +23,7 @@ export async function buildBackup() {
 export function normaliseImport(obj) {
     if (!obj || typeof obj !== "object" || Array.isArray(obj) || obj.format === BACKUP_FORMAT) return obj;
     const names = Object.keys(obj).filter((k) => k !== "$schema");
-    const looksLikeRules = names.length > 0 && names.every((k) => obj[k] && Array.isArray(obj[k].detectors) && Array.isArray(obj[k].methods));
+    const looksLikeRules = names.length > 0 && names.every((k) => isCompleteRule(obj[k]));
     return looksLikeRules ? { format: BACKUP_FORMAT, version: BACKUP_VERSION, customRuleLists: obj } : obj;
 }
 
@@ -34,7 +36,7 @@ export function validateBackup(obj) {
     }
     for (const [name, rule] of Object.entries(obj.customRuleLists)) {
         if (name === "$schema") continue;
-        if (!rule || !Array.isArray(rule.detectors) || !Array.isArray(rule.methods)) {
+        if (!isCompleteRule(rule)) {
             throw new Error("Rule '" + name + "' is malformed");
         }
     }
@@ -43,14 +45,15 @@ export function validateBackup(obj) {
 
 /** mode: "merge" keeps existing rules (backup wins on name clash); "replace" overwrites everything. */
 export async function applyBackup(obj, mode = "merge", { settings = true } = {}) {
+    // Consent choices and general settings are only overwritten by a full replace, never by bringing rules back.
+    const choices = settings && mode === "replace";
     obj = normaliseImport(obj);
     validateBackup(obj);
     await snapshotLocal("before-restore");
 
     const incoming = Object.assign({}, obj.customRuleLists);
     delete incoming["$schema"];
-    const current = mode === "replace" ? {} : await GDPRConfig.getCustomRuleLists();
-    await GDPRConfig.setCustomRuleLists(Object.assign({}, current, incoming));
+    await GDPRConfig.updateCustomRuleLists((current) => Object.assign({}, mode === "replace" ? {} : current, incoming));
 
     if (settings) {
         // Settings come from a file or repository: accept only the shapes the extension itself writes.
@@ -59,12 +62,12 @@ export async function applyBackup(obj, mode = "merge", { settings = true } = {})
             const existing = mode === "replace" ? [] : await GDPRConfig.getRuleLists();
             await GDPRConfig.setRuleLists(Array.from(new Set([...existing, ...urls])));
         }
-        if (obj.consentValues && typeof obj.consentValues === "object") {
+        if (choices && obj.consentValues && typeof obj.consentValues === "object") {
             const cv = {};
-            for (const k of ["A", "B", "D", "E", "F", "X"]) if (typeof obj.consentValues[k] === "boolean") cv[k] = obj.consentValues[k];
+            for (const k of Object.keys(GDPRConfig.defaultValues)) if (typeof obj.consentValues[k] === "boolean") cv[k] = obj.consentValues[k];
             await GDPRConfig.setConsentValues(Object.assign(await GDPRConfig.getConsentValues(), cv));
         }
-        if (obj.generalSettings && typeof obj.generalSettings === "object") {
+        if (choices && obj.generalSettings && typeof obj.generalSettings === "object") {
             const gs = {};
             for (const [k, v] of Object.entries(obj.generalSettings)) if (typeof v === "boolean") gs[k] = v;
             await GDPRConfig.setGeneralSettings(Object.assign(await GDPRConfig.getGeneralSettings(), gs));
@@ -74,7 +77,7 @@ export async function applyBackup(obj, mode = "merge", { settings = true } = {})
 }
 
 export function listSnapshots() {
-    return new Promise((resolve) => chrome.storage.local.get({ [SNAPSHOT_KEY]: [] }, (r) => resolve(r[SNAPSHOT_KEY])));
+    return localGet(SNAPSHOT_KEY, []);
 }
 
 /** Rotating in-extension history. Survives rule edits, not an uninstall. */
@@ -86,7 +89,7 @@ export async function snapshotLocal(reason = "auto") {
     if (last && JSON.stringify(last.backup.customRuleLists) === JSON.stringify(backup.customRuleLists)) return last;
     const entry = { id: Date.now(), reason, ruleCount: Object.keys(backup.customRuleLists).length, backup };
     const next = [entry, ...snaps].slice(0, MAX_SNAPSHOTS);
-    await new Promise((resolve) => chrome.storage.local.set({ [SNAPSHOT_KEY]: next }, resolve));
+    await localSet(SNAPSHOT_KEY, next);
     return entry;
 }
 
@@ -100,19 +103,14 @@ export async function snapshotLocal(reason = "auto") {
 const REMOTE_KEY = "backupRemote";
 const STATUS_KEY = "backupRemoteStatus";
 const HASH_KEY = "backupRemoteHash";
+const LINK_KEY = "backupRemoteLinked"; // the target this install has pushed to or fully restored from
+const targetOf = (cfg) => cfg.repo + "@" + cfg.branch + ":" + cfg.dir;
 
 export const REMOTE_DEFAULTS = {
     enabled: false, repo: "", branch: "main", dir: "consent-o-matic", token: ""
 };
 const LEGACY_GIST_KEYS = ["gistEnabled", "gistId", "gistFile", "gistToken"];
 const RULES_SCHEMA = "https://raw.githubusercontent.com/cavi-au/Consent-O-Matic/master/rules.schema.json";
-
-function localGet(key, fallback) {
-    return new Promise((resolve) => chrome.storage.local.get({ [key]: fallback }, (r) => resolve(r[key])));
-}
-function localSet(key, value) {
-    return new Promise((resolve) => chrome.storage.local.set({ [key]: value }, resolve));
-}
 
 export async function getRemote() {
     const stored = Object.assign({}, await localGet(REMOTE_KEY, {}));
@@ -127,11 +125,12 @@ export async function dropGistConfig() {
         for (const k of LEGACY_GIST_KEYS) delete stored[k];
         await localSet(REMOTE_KEY, stored);
     }
-    await new Promise((resolve) => chrome.storage.local.remove(["backupGistHash", "backupGistStatus"], resolve));
+    await localRemove(["backupGistHash", "backupGistStatus"]);
 }
 
 export async function setRemote(cfg) {
-    const next = Object.assign({}, await getRemote(), cfg);
+    const previous = await getRemote();
+    const next = Object.assign({}, previous, cfg);
     next.repo = String(next.repo || "").trim().replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "").replace(/\/$/, "");
     next.branch = String(next.branch || "main").trim() || "main";
     next.dir = String(next.dir || "").trim().replace(/^\/+|\/+$/g, "");
@@ -139,6 +138,8 @@ export async function setRemote(cfg) {
         throw new Error("Repository must look like owner/name");
     }
     if (next.dir.split("/").some((part) => part === "." || part === "..")) throw new Error("Folder must not contain . or .. segments");
+    // Installs that pushed before the link was recorded: a stored hash shows the old target is theirs.
+    if (!(await localGet(LINK_KEY, "")) && await localGet(HASH_KEY, "")) await localSet(LINK_KEY, targetOf(previous));
     await localSet(REMOTE_KEY, next);
     await localSet(HASH_KEY, ""); // new target: push again even if content is unchanged
     return next;
@@ -171,16 +172,17 @@ function contentsUrl(cfg, name) {
     return "https://api.github.com/repos/" + cfg.repo + "/contents/" + path.split("/").map(encodeURIComponent).join("/");
 }
 
-async function gh(cfg, url, init = {}, token = cfg.token) {
-    const res = await fetch(url, Object.assign({ cache: "no-store" }, init, {
+function gh(cfg, url, init = {}) {
+    return fetch(url, Object.assign({ cache: "no-store" }, init, {
         headers: Object.assign({
-            "Authorization": "Bearer " + token,
+            "Authorization": "Bearer " + cfg.token,
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28"
         }, init.body ? { "Content-Type": "application/json" } : {}, init.headers || {})
     }));
-    return res;
 }
+
+const readFile = (cfg, name) => gh(cfg, contentsUrl(cfg, name) + "?ref=" + encodeURIComponent(cfg.branch));
 
 async function explain(res, what) {
     let detail = "";
@@ -204,7 +206,7 @@ async function putFile(cfg, name, text, message) {
     const content = toBase64(text);
     for (let attempt = 0; ; attempt++) {
         let sha;
-        const existing = await gh(cfg, url + "?ref=" + encodeURIComponent(cfg.branch));
+        const existing = await readFile(cfg, name);
         if (existing.ok) {
             const file = await existing.json();
             if (typeof file.content === "string" && file.content.replace(/\s/g, "") === content) return false;
@@ -229,7 +231,8 @@ function stamp(d = new Date()) {
 /**
  * Push the current backup. Skips when not configured, when the ruleset is empty (a fresh install must
  * never overwrite a good backup) or when nothing changed since the last successful push.
- * Returns "pushed" | "unchanged" | "skipped".
+ * An automatic push is also held when a new target already has a backup this install has never restored.
+ * Returns "pushed" | "unchanged" | "skipped" | "held".
  */
 let pushChain = Promise.resolve();
 export function pushRemote(opts = {}) {
@@ -247,14 +250,21 @@ async function pushRemoteNow({ force = false } = {}) {
     if (count === 0) return "skipped";
 
     const hash = await sha256(JSON.stringify([backup.customRuleLists, backup.ruleLists, backup.consentValues, backup.generalSettings]));
-    if (!force && hash === await localGet(HASH_KEY, "")) return "unchanged";
+    const lastHash = await localGet(HASH_KEY, "");
+    if (!force && hash === lastHash) return "unchanged";
 
     try {
+        const linked = await localGet(LINK_KEY, "");
+        if (!force && linked !== targetOf(cfg) && !(!linked && lastHash) && await hasRemoteBackup(cfg)) {
+            await setStatus(false, "A backup already exists there. Press “Restore from GitHub” with “Replace” ticked to take it on, or “Back up now” to overwrite it.");
+            return "held";
+        }
         const message = "Backup " + stamp() + " (" + count + " rule" + (count === 1 ? "" : "s") + ")";
-        const rulesOnly = Object.assign({ "$schema": "https://raw.githubusercontent.com/cavi-au/Consent-O-Matic/master/rules.schema.json" }, backup.customRuleLists);
+        const rulesOnly = Object.assign({ "$schema": RULES_SCHEMA }, backup.customRuleLists);
         await putFile(cfg, "backup.json", JSON.stringify(backup, null, 2) + "\n", message);
         await putFile(cfg, "custom-rules.json", JSON.stringify(rulesOnly, null, 2) + "\n", message);
         await localSet(HASH_KEY, hash);
+        await localSet(LINK_KEY, targetOf(cfg));
         await setStatus(true, message);
         return "pushed";
     } catch (e) {
@@ -263,24 +273,36 @@ async function pushRemoteNow({ force = false } = {}) {
     }
 }
 
+async function hasRemoteBackup(cfg) {
+    for (const name of ["backup.json", "custom-rules.json"]) {
+        const res = await readFile(cfg, name);
+        if (res.ok) return true;
+        if (res.status !== 404) throw await explain(res, "Reading " + name);
+    }
+    return false;
+}
+
 /** Restore from the configured repository (used on a new install after entering repo + token). */
 export async function restoreRemote(mode = "merge") {
     const cfg = await getRemote();
     if (!cfg.repo || !cfg.token) throw new Error("Enter the repository and token first");
 
-    let res = await gh(cfg, contentsUrl(cfg, "backup.json") + "?ref=" + encodeURIComponent(cfg.branch));
+    let res = await readFile(cfg, "backup.json");
     let obj;
     if (res.ok) {
         obj = JSON.parse(fromBase64((await res.json()).content));
     } else if (res.status === 404) {
         // Fall back to the rules-only file.
-        res = await gh(cfg, contentsUrl(cfg, "custom-rules.json") + "?ref=" + encodeURIComponent(cfg.branch));
+        res = await readFile(cfg, "custom-rules.json");
         if (!res.ok) throw await explain(res, "Reading backup");
         obj = { format: BACKUP_FORMAT, version: BACKUP_VERSION, customRuleLists: JSON.parse(fromBase64((await res.json()).content)) };
     } else {
         throw await explain(res, "Reading backup");
     }
-    return applyBackup(obj, mode, { settings: Boolean(obj.ruleLists || obj.consentValues || obj.generalSettings) });
+    const count = await applyBackup(obj, mode, { settings: Boolean(obj.ruleLists || obj.consentValues || obj.generalSettings) });
+    // After a merge the backup's settings have not been taken on, so pushing over them still needs "Back up now".
+    if (mode === "replace") await localSet(LINK_KEY, targetOf(cfg));
+    return count;
 }
 
 let timer = null;
@@ -294,20 +316,70 @@ export function scheduleBackup(delay = 3000) {
 }
 
 
+// Names seeded by versions that kept no record, so that a rule deleted back then is not brought back.
+const UNRECORDED_NAMES = { 1: ["ConsentMagic", "BBC"], 2: ["ConsentMagic", "BBC", "google_cwiz"] };
+
+// Fingerprints of the rules as shipped up to version 2, to tell an unedited old copy from an edited one.
+const UNRECORDED_HASHES = {"ConsentMagic":"f72ca22f","BBC":"9190fc4e","google_cwiz":"833d7aea"};
+function fingerprint(text) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+    return h.toString(16);
+}
+
+// Storage may reorder object keys, so compare rules with their keys sorted.
+const canonical = (v) => JSON.stringify(v, (k, x) => x && typeof x === "object" && !Array.isArray(x)
+    ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x);
+
+async function seedState() {
+    return { seededVersion: await localGet("bundledRulesVersion", 0), bundledSeeded: await localGet("bundledSeeded", null) };
+}
+
+/** Whether seeding has anything to do, so the bundled file need not be read on every start. */
+export async function needsSeeding(version) {
+    const { seededVersion, bundledSeeded } = await seedState();
+    return seededVersion < version || !bundledSeeded;
+}
+
 /**
  * Seed rules bundled with the extension into custom rules, once per bundle version.
- * Only adds names that are missing, so later edits and deletions are never overwritten.
- * Returns the number of rules added.
+ * A record of what was seeded lets a later version fix a rule the user has not edited,
+ * while edited rules are left alone and deleted ones are not brought back.
+ * Returns the number of rules added or updated.
  */
 export async function seedBundledRules(bundled, version) {
-    const { bundledRulesVersion } = await new Promise((r) => chrome.storage.local.get({ bundledRulesVersion: 0 }, r));
-    if (bundledRulesVersion >= version) return 0;
-    const current = await GDPRConfig.getCustomRuleLists();
-    const add = {};
-    for (const [name, rule] of Object.entries(bundled)) {
-        if (rule && Array.isArray(rule.detectors) && Array.isArray(rule.methods) && !(name in current)) add[name] = rule;
+    const { seededVersion, bundledSeeded } = await seedState();
+    if (seededVersion >= version && bundledSeeded) return 0;
+    const rules = Object.entries(bundled).filter(([, rule]) => isCompleteRule(rule));
+    const record = Object.assign({}, bundledSeeded);
+    if (!bundledSeeded) {
+        const names = UNRECORDED_NAMES[seededVersion] || [];
+        // Already at this version: what it seeded is what it ships.
+        for (const [name, rule] of rules) if (names.includes(name) || seededVersion >= version) record[name] = canonical(rule);
     }
-    if (Object.keys(add).length) await GDPRConfig.setCustomRuleLists(Object.assign({}, current, add));
-    await new Promise((r) => chrome.storage.local.set({ bundledRulesVersion: version }, r));
-    return Object.keys(add).length;
+    const changes = {};
+    const merge = (current) => {
+        if (!bundledSeeded) {
+            for (const [name, hash] of Object.entries(UNRECORDED_HASHES)) {
+                if (name in current && fingerprint(canonical(current[name])) === hash) record[name] = canonical(current[name]);
+            }
+        }
+        if (seededVersion < version) {
+            for (const [name, rule] of rules) {
+                const next = canonical(rule);
+                if (!(name in current)) {
+                    if (!(name in record)) changes[name] = rule;
+                } else if (canonical(current[name]) === record[name] && record[name] !== next) {
+                    changes[name] = rule;
+                } else if (canonical(current[name]) !== next) {
+                    continue; // edited by the user, or their own rule of the same name
+                }
+                record[name] = next;
+            }
+        }
+        return Object.assign({}, current, changes);
+    };
+    await GDPRConfig.updateCustomRuleLists(merge);
+    await localSetAll({ bundledRulesVersion: Math.max(version, seededVersion), bundledSeeded: record });
+    return Object.keys(changes).length;
 }

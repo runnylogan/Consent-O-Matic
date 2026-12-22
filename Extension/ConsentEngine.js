@@ -162,6 +162,13 @@ export default class ConsentEngine {
         }, 5000);
     }
 
+    async runLogged(cmp, method) {
+        const debug = ConsentEngine.debugValues.debugLog;
+        if (debug) console.groupCollapsed(cmp.name + " - " + method);
+        await cmp.runMethod(method, this.consentTypes);
+        if (debug) console.groupEnd();
+    }
+
     async handleMutations(mutations) {
         const self = this;
 
@@ -228,13 +235,7 @@ export default class ConsentEngine {
                     }
                     setTimeout(async () => {
                         if (cmp.isUtility()) {
-                            if (ConsentEngine.debugValues.debugLog) {
-                                console.groupCollapsed(cmp.name + " - UTILITY");
-                            }
-                            await cmp.runMethod("UTILITY", self.consentTypes);
-                            if (ConsentEngine.debugValues.debugLog) {
-                                console.groupEnd();
-                            }
+                            await self.runLogged(cmp, "UTILITY");
                             if (!ConsentEngine.debugValues.skipHideMethod) {
                                 if (!ConsentEngine.debugValues.dontHideProgressDialog) {
                                     cmp.stopObservers();
@@ -260,57 +261,25 @@ export default class ConsentEngine {
                                 self.updateProgress(0);
 
                                 if (!ConsentEngine.debugValues.skipHideMethod) {
-                                    if (ConsentEngine.debugValues.debugLog) {
-                                        console.groupCollapsed(cmp.name + " - HIDE_CMP");
-                                    }
-                                    await cmp.runMethod("HIDE_CMP", self.consentTypes);
-
-                                    if (ConsentEngine.debugValues.debugLog) {
-                                        console.groupEnd();
-                                    }
+                                    await self.runLogged(cmp, "HIDE_CMP");
                                 }
-                                if(!ConsentEngine.debugValues.skipOpenMethod) {
-                                    if (ConsentEngine.debugValues.debugLog) {
-                                        console.groupCollapsed(cmp.name + " - OPEN_OPTIONS");
-                                    }
-                                }
-                                await cmp.runMethod("OPEN_OPTIONS", self.consentTypes);
-                                if (ConsentEngine.debugValues.debugLog) {
-                                    console.groupEnd();
+                                if (!ConsentEngine.debugValues.skipOpenMethod) {
+                                    await self.runLogged(cmp, "OPEN_OPTIONS");
                                 }
 
                                 if (!ConsentEngine.debugValues.skipHideMethod) {
-                                    if (ConsentEngine.debugValues.debugLog) {
-                                        console.groupCollapsed(cmp.name + " - HIDE_CMP");
-                                    }
-                                    await cmp.runMethod("HIDE_CMP", self.consentTypes);
-                                    if (ConsentEngine.debugValues.debugLog) {
-                                        console.groupEnd();
-                                    }
+                                    await self.runLogged(cmp, "HIDE_CMP");
                                 }
 
-                                if (ConsentEngine.debugValues.debugLog) {
-                                    console.groupCollapsed(cmp.name + " - DO_CONSENT");
-                                }
-                                await cmp.runMethod("DO_CONSENT", self.consentTypes);
-                                if (ConsentEngine.debugValues.debugLog) {
-                                    console.groupEnd();
-                                }
+                                await self.runLogged(cmp, "DO_CONSENT");
 
                                 if (!ConsentEngine.debugValues.skipSubmit) {
-                                    if (ConsentEngine.debugValues.debugLog) {
-                                        console.groupCollapsed(cmp.name + " - SAVE_CONSENT");
-                                    }
-                                    await cmp.runMethod("SAVE_CONSENT", self.consentTypes);
-                                    if (ConsentEngine.debugValues.debugLog) {
-                                        console.groupEnd();
-                                    }
+                                    await self.runLogged(cmp, "SAVE_CONSENT");
                                 }
                                 if (!(self.numClicks > 0)) {
                                     if (ConsentEngine.debugValues.debugLog) {
                                         console.log("Consent-O-Matic click count was 0 for CMP:", self.numClicks, cmp.name);
                                     }
-                                    self.numClicks = 0; // Catch-all for NaN, negative numbers etc.
                                 }
 
                                 self.updateProgress(1.0);
