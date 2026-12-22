@@ -52,7 +52,7 @@ test("restore takes a safety snapshot first", async () => {
 });
 
 test("malformed or foreign files are rejected", () => {
-    assert.throws(() => validateBackup({}), /Not a Consent-O-Matic backup/);
+    assert.throws(() => validateBackup({}), /Not a Quietly backup/);
     assert.throws(() => validateBackup({ format: "consent-o-matic-backup", version: 99, customRuleLists: {} }), /newer/);
     assert.throws(() => validateBackup({ format: "consent-o-matic-backup", version: 1, customRuleLists: { bad: {} } }), /malformed/);
 });
@@ -66,8 +66,8 @@ test("plain rules file (e.g. custom-rules.json from a gist) imports as custom ru
 });
 
 test("normaliseImport leaves non-rule objects alone so they still fail validation", () => {
-    assert.throws(() => validateBackup(normaliseImport({ foo: 1 })), /Not a Consent-O-Matic backup/);
-    assert.throws(() => validateBackup(normaliseImport({ a: { detectors: [] } })), /Not a Consent-O-Matic backup/);
+    assert.throws(() => validateBackup(normaliseImport({ foo: 1 })), /Not a Quietly backup/);
+    assert.throws(() => validateBackup(normaliseImport({ a: { detectors: [] } })), /Not a Quietly backup/);
 });
 
 test("bundled rules seed once, add only missing names, and never resurrect deleted ones", async () => {

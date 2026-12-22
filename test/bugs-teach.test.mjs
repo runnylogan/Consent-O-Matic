@@ -53,6 +53,6 @@ test("a rule taught on this page is logged as a custom rule when it runs", async
     await pick("#s");
     await press("Skip");
     await press("Skip");
-    await press("Save rule");
+    await press("Save");
     assert.equal((await done).source, "custom rule");
 });

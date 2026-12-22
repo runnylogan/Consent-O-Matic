@@ -11,6 +11,9 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+                "product": {
+                    "type": "string"
+                },
                 "detectors": {
                     "type": "array",
                     "items": {
@@ -156,6 +159,9 @@
             "additionalProperties": false,
             "required": ["type", "target"],
             "properties": {
+                "label": {
+                    "type": "string"
+                },
                 "type": {"const": "click"},
                 "target": {"$ref": "#/$defs/DOMSelection"},
                 "parent": {"$ref": "#/$defs/DOMSelection"},

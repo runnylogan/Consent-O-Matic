@@ -1,0 +1,77 @@
+// Design tokens. Light by default, dark via prefers-color-scheme.
+:root {
+    --bg: #f4f5fb;
+    --surface: #ffffff;
+    --surface-2: #f0f2fa;
+    --border: #e1e4f0;
+    --text: #1a1d2e;
+    --muted: #5c6482;
+    --primary: #4f46e5;
+    --primary-hover: #4338ca;
+    --primary-contrast: #ffffff;
+    --accent-soft: #eceafe;
+    --success: #16a34a;
+    --success-soft: #e6f6ec;
+    --danger: #dc2626;
+    --danger-soft: #fdecec;
+    --radius: 14px;
+    --radius-sm: 10px;
+    --shadow: 0 1px 2px rgba(20, 24, 50, .06), 0 8px 24px rgba(20, 24, 50, .06);
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #11131c;
+        --surface: #1a1d2b;
+        --surface-2: #232738;
+        --border: #2d3248;
+        --text: #e9ebf5;
+        --muted: #9aa2c0;
+        --primary: #7c83ff;
+        --primary-hover: #959bff;
+        --primary-contrast: #0e1020;
+        --accent-soft: #272a4d;
+        --success: #4ade80;
+        --success-soft: #16301f;
+        --danger: #f87171;
+        --danger-soft: #3a1c1c;
+        --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .35);
+    }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+a { color: var(--primary); }
+code { background: var(--surface-2); padding: .1em .4em; border-radius: 6px; font-size: .9em; }
+
+:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--primary) 55%, transparent);
+    outline-offset: 2px;
+}
+
+// ---------- Controls ----------
+button, .filebutton {
+    font: inherit;
+    font-weight: 600;
+    padding: .6em 1.1em;
+    margin: .25em 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: var(--primary);
+    color: var(--primary-contrast);
+    cursor: pointer;
+    transition: background .15s ease, transform .1s ease, box-shadow .15s ease;
+
+    &:hover { background: var(--primary-hover); }
+    &:active { transform: translateY(1px); }
+
+    &.ghost, &.filebutton {
+        background: var(--surface);
+        color: var(--text);
+        border-color: var(--border);
+        &:hover { background: var(--surface-2); }
+    }
+}
+

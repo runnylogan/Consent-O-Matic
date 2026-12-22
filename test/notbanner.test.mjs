@@ -8,6 +8,8 @@ for (const k of ["window", "document", "location", "MutationObserver", "Node", "
 
 // The UI lives in closed shadow roots; keep hold of them so the test can press their buttons.
 const roots = [];
+// jsdom has no layout; without a height the engine thinks no banner is showing and the review card never appears.
+Object.defineProperty(dom.window.HTMLElement.prototype, "offsetHeight", { get: () => 10 });
 const attach = dom.window.Element.prototype.attachShadow;
 dom.window.Element.prototype.attachShadow = function (o) { const r = attach.call(this, o); roots.push(r); return r; };
 
@@ -58,7 +60,7 @@ test("a box flagged as not a cookie banner is not offered again, but a real bann
     page(box(ORDER));
     await visit();
     assert.equal(open().length, 1);
-    await press("Not a cookie banner");
+    await press("Not a banner");
     assert.equal(open().length, 0);
 
     clear();
@@ -104,4 +106,21 @@ test("Escape on a choice prompt closes it without learning or carrying on", asyn
     await tick();
     assert.equal(open().length, 0);
     assert.equal(data.discoveryNotBanner, undefined);
+});
+
+test("every prompt can be closed with a button, without learning anything", async () => {
+    for (const html of [box(ORDER), `<div class="panel"><p>We use cookies on this site, among other things.</p><button>Accept all</button><button>Cookie settings</button></div>`]) {
+        clear();
+        for (const k of Object.keys(data)) delete data[k];
+        page(html);
+        await visit();
+        const close = open().at(-1).querySelector("button[aria-label='Close']");
+        assert.ok(close);
+        // The header captures the pointer for dragging, so a mouse click on a button inside it never arrives.
+        assert.equal(close.closest("header"), null);
+        close.click();
+        await tick();
+        assert.equal(open().length, 0);
+        assert.equal(data.discoveryNotBanner, undefined);
+    }
 });

@@ -90,8 +90,7 @@ export default class GDPRConfig {
             ["debugLog", "[[EXTRA_DEBUG_DESCRIPTION]]"],
             ["debugRules", "[[RULES_DEBUG_DESCRIPTION]]"],
             ["debugTranslations", "[[DEBUG_TRANSLATION_DESCRIPTION]]"],
-            ["skipSubmitConfirmation", "[[SKIP_SUBMIT_CONFIRMATION]]"],
-            ["dontHideProgressDialog", "Dont hide ConsentOMatic progress dialog"],
+            ["dontHideProgressDialog", "Dont hide Quietly progress dialog"],
             ["skipOpenMethod", "Executing the program except for the open method"],
             ["autoOpenOptionsTab", "Automatically open the options tab next time the extension loads"]
         ].map(([name, description]) => ({ name, description, value: debugValues[name] }));
@@ -176,7 +175,6 @@ GDPRConfig.defaultDebugFlags = {
     "debugLog": false,
     "debugRules": false,
     "debugTranslations": false,
-    "skipSubmitConfirmation": false,
     "dontHideProgressDialog": false,
     "skipOpenMethod": false,
     "autoOpenOptionsTab": true

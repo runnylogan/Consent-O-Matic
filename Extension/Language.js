@@ -2,11 +2,11 @@ import GDPRConfig from "./GDPRConfig.js";
 
 const translations = {
     "EXTENSION_NAME": {
-        "en": "Consent-O-Matic",
-        "da": "Consent-O-Matic",
-        "de": "Consent-O-Matic",
-        "pt": "Consent-O-Matic",
-        "fr": "Consent-O-Matic"
+        "en": "Quietly",
+        "da": "Quietly",
+        "de": "Quietly",
+        "pt": "Quietly",
+        "fr": "Quietly"
     },
     "EXTENSION_SUBTITLE": {
         "en": "Your Choice - Applied Everywhere",
@@ -84,25 +84,25 @@ const translations = {
         "fr": "Affichage"
     },
     "DISPLAY_DESCRIPTION": {
-        "en": "Configure the appearance and behaviour of Consent-O-Matic",
-        "da": "Konfigurer Consent-O-Matic's udseende og opførsel",
-        "de": "Konfiguration des Aussehens und Verhaltens von Consent-O-Matic",
-        "pt": "Configure a aparência e o comportamento do Consent-O-Matic",
-        "fr": "Configurez l'apparence et le comportement de Consent-O-Matic"
+        "en": "Configure the appearance and behaviour of Quietly",
+        "da": "Konfigurer Quietly's udseende og opførsel",
+        "de": "Konfiguration des Aussehens und Verhaltens von Quietly",
+        "pt": "Configure a aparência e o comportamento do Quietly",
+        "fr": "Configurez l'apparence et le comportement de Quietly"
     },
     "CHOICE_DESCRIPTION": {
-        "en": "Configure what categories of tracking you would like to allow. Consent-O-Matic then fills out consent popups as best as possible based on your preferences. All tracking is rejected by default.",
-        "da": "Konfigurer hvilke tracking-kategorier du gerne vil tillade. Så vil Consent-O-Matic udfylde samtykke-popups så godt den kan baseret på dine valg. Som standard bliver alt tracking afvist.",
-        "de": "Legen Sie fest, welche Kategorien von Tracking Sie zulassen möchten. Consent-O-Matic füllt dann, basierend auf Ihren Voreinstellungen, die Zustimmungs-Popups so gut wie möglich aus. Standardmäßig wird jegliches Tracking abgelehnt.",
-        "pt": "Configure quais categorias de rastreamento você gostaria de permitir. O Consent-O-Matic preenche os pop-ups de consentimento da melhor forma possível com base em suas preferências. Todos os rastreamentos são rejeitados por padrão.",
-        "fr": "Configurez les catégories de suivi que vous souhaitez autoriser. Consent-O-Matic remplit ensuite les popups de consentement de la meilleure façon possible en fonction de vos préférences. Tout suivi est rejeté par défaut."
+        "en": "Configure what categories of tracking you would like to allow. Quietly then fills out consent popups as best as possible based on your preferences. All tracking is rejected by default.",
+        "da": "Konfigurer hvilke tracking-kategorier du gerne vil tillade. Så vil Quietly udfylde samtykke-popups så godt den kan baseret på dine valg. Som standard bliver alt tracking afvist.",
+        "de": "Legen Sie fest, welche Kategorien von Tracking Sie zulassen möchten. Quietly füllt dann, basierend auf Ihren Voreinstellungen, die Zustimmungs-Popups so gut wie möglich aus. Standardmäßig wird jegliches Tracking abgelehnt.",
+        "pt": "Configure quais categorias de rastreamento você gostaria de permitir. O Quietly preenche os pop-ups de consentimento da melhor forma possível com base em suas preferências. Todos os rastreamentos são rejeitados por padrão.",
+        "fr": "Configurez les catégories de suivi que vous souhaitez autoriser. Quietly remplit ensuite les popups de consentement de la meilleure façon possible en fonction de vos préférences. Tout suivi est rejeté par défaut."
     },
     "RULES_DESCRIPTION": {
-        "en": "Consent-O-Matic comes with a set of rules that tell it how to understand each kind of GDPR consent popup. You can add more sources of rules here - or even create your own list and share it with others!",
-        "da": "Sammen med Consent-O-Matic følger et sæt af regler der beskriver hvordan hver enkelt slags GDPR-samtykke-popup skal behandles. Du kan tilføje flere regel-kilder her - eller oprette din egen liste og dele den med andre!",
-        "de": "Consent-O-Matic wird mit einer Reihe von Regeln geliefert, die ihm sagen, wie es jede Art von GDPR-Einwilligungs-Popup verstehen soll. Sie können hier weitere Quellen für Regeln hinzufügen - oder sogar Ihre eigene Liste erstellen und sie mit anderen teilen!",
-        "pt": "O Consent-O-Matic vem com um conjunto de regras de como entender cada tipo de pop-up de consentimento do GDPR. Você pode adicionar mais regras aqui - ou até mesmo criar sua própria lista e compartilhá-la com outras pessoas!",
-        "fr": "Consent-O-Matic est livré avec un ensemble de règles qui lui indiquent comment comprendre chaque type de popup de consentement GDPR. Vous pouvez ajouter plus de sources de règles ici - ou même créer votre propre liste et la partager avec d'autres!"
+        "en": "Quietly comes with a set of rules that tell it how to understand each kind of GDPR consent popup. You can add more sources of rules here - or even create your own list and share it with others!",
+        "da": "Sammen med Quietly følger et sæt af regler der beskriver hvordan hver enkelt slags GDPR-samtykke-popup skal behandles. Du kan tilføje flere regel-kilder her - eller oprette din egen liste og dele den med andre!",
+        "de": "Quietly wird mit einer Reihe von Regeln geliefert, die ihm sagen, wie es jede Art von GDPR-Einwilligungs-Popup verstehen soll. Sie können hier weitere Quellen für Regeln hinzufügen - oder sogar Ihre eigene Liste erstellen und sie mit anderen teilen!",
+        "pt": "O Quietly vem com um conjunto de regras de como entender cada tipo de pop-up de consentimento do GDPR. Você pode adicionar mais regras aqui - ou até mesmo criar sua própria lista e compartilhá-la com outras pessoas!",
+        "fr": "Quietly est livré avec un ensemble de règles qui lui indiquent comment comprendre chaque type de popup de consentement GDPR. Vous pouvez ajouter plus de sources de règles ici - ou même créer votre propre liste et la partager avec d'autres!"
     },
     "ADD_LIST": {
         "en": "Add List",
@@ -154,11 +154,11 @@ const translations = {
         "fr": "Effacer"
     },
     "ABOUT_DESCRIPTION": {
-        "en": "Here you can see how many times a popup has been filled out and just how many clicks Consent-O-Matic has saved you.",
-        "da": "Her kan du se hvor mange gange der er blevet udfyldt en popup for dig, og hvor mange klik Consent-O-Matic har sparet dig.",
-        "de": "Hier können Sie sehen, wie häufig ein Popup ausgefüllt wurde und wie viele Klicks dank Consent-O-Matic gespart wurden.",
-        "pt": "Aqui você pode ver quantas vezes um pop-up foi preenchido e quantos cliques o Consent-O-Matic economizou para você.",
-        "fr": "Ici, vous pouvez voir combien de fois un popup a été remplie et combien de clics Consent-O-Matic vous a économisés."
+        "en": "Here you can see how many times a popup has been filled out and just how many clicks Quietly has saved you.",
+        "da": "Her kan du se hvor mange gange der er blevet udfyldt en popup for dig, og hvor mange klik Quietly har sparet dig.",
+        "de": "Hier können Sie sehen, wie häufig ein Popup ausgefüllt wurde und wie viele Klicks dank Quietly gespart wurden.",
+        "pt": "Aqui você pode ver quantas vezes um pop-up foi preenchido e quantos cliques o Quietly economizou para você.",
+        "fr": "Ici, vous pouvez voir combien de fois un popup a été remplie et combien de clics Quietly vous a économisés."
     },
     "CLICKS_SAVED": {
         "en": "clicks saved",
@@ -305,19 +305,12 @@ const translations = {
         "pt": "Coleta de dados não classificados para as quais a finalidade não é claramente descrita pelo site ou onde a coleta e o processamento de dados não se enquadram em nenhuma outra categoria",
         "fr": "Collecte de données non classifiées pour lesquelles la finalité n'est pas clairement décrite par le site web, ou lorsque la collecte et le traitement des données ne correspondent à aucune autre catégorie."
     },
-    "AUTOFILL_NOT_WORKING": {
-        "en": "GDPR autofill didn't work?",
-        "da": "Virkede autoudfyldningen ikke?",
-        "de": "GDPR-Autofill hat nicht funktioniert?",
-        "pt": "O preenchimento automático do GDPR não funcionou?",
-        "fr": "Le remplissage automatique du RGPD n'a pas fonctionné ?"
-    },
-    "LET_US_KNOW": {
-        "en": "Let us know!",
-        "da": "Fortæl os!",
-        "de": "Lassen Sie es uns wissen!",
-        "pt": "Nos informe!",
-        "fr": "Faites-le nous savoir !"
+    "TEACH_THIS_SITE": {
+        "en": "Teach this site",
+        "da": "Lær denne side",
+        "de": "Diese Seite beibringen",
+        "pt": "Ensinar este site",
+        "fr": "Apprendre ce site"
     },
     "KEEP_RUNNING": {
         "en": "Keep running on this site?",
@@ -404,11 +397,11 @@ const translations = {
         "fr": "Certains navigateurs ne nous permettent pas d'afficher la demande d'autorisation. Vous devez autoriser manuellement 'Accès à la lecture de toutes les pages' dans les paramètres."
     },
     "EDITOR_HEADER": {
-        "en": "GDPR Consent Rules Editor",
-        "da": "GDPR samtykke regel-editor",
-        "de": "Editor für die GDPR-Zustimmungsregeln",
-        "pt": "Editor de regras de consentimento GDPR",
-        "fr": "Éditeur de règles de consentement RGPD"
+        "en": "Quietly rule editor",
+        "da": "Quietly regel-editor",
+        "de": "Quietly Regel-Editor",
+        "pt": "Editor de regras do Quietly",
+        "fr": "Éditeur de règles Quietly"
     },
     "MENU": {
         "en": "Menu",
@@ -1222,60 +1215,11 @@ const translations = {
         "fr": "myCmp"
     },
     "OPTIONS_TITLE": {
-        "en": "Consent-O-Matic Options",
-        "da": "Consent-O-Matic indstillinger",
-        "de": "Consent-O-Matic Einstellungen",
-        "pt": "Opções do Consent-O-Matic",
-        "fr": "Options de Consent-O-Matic"
-    },
-    "ARE_YOU_SURE": {
-        "en": "Are you sure?",
-        "da": "Er du sikker?",
-        "de": "Sind Sie sicher?",
-        "pt": "Tem certeza?",
-        "fr": "Êtes-vous sûr ?"
-    },
-    "UNHANDLED_EXPLAINER": {
-        "en": "The site will be added to our list of sites to review",
-        "da": "Siden bliver tilføjet til vores liste af sider der skal gennemgåes",
-        "de": "Die Website wird in unsere Liste der zu überprüfenden Websites aufgenommen",
-        "pt": "O site é adicionado à nossa lista de sites para revisão",
-        "fr": "Le site sera ajouté à notre liste de sites à examiner"
-    },
-    "CANCEL": {
-        "en": "Cancel",
-        "da": "Afbryd",
-        "de": "Abbrechen",
-        "pt": "Cancelar",
-        "fr": "Annuler"
-    },
-    "SEND": {
-        "en": "Submit",
-        "da": "Indsend",
-        "de": "Einsenden",
-        "pt": "Enviar",
-        "fr": "Envoyer"
-    },
-    "THANKS": {
-        "en": "Thank you!",
-        "da": "Mange tak!",
-        "de": "Vielen Dank!",
-        "pt": "Obrigada!",
-        "fr": "Merci !"
-    },
-    "NO-CONFIRM": {
-        "en": "Don't ask next time",
-        "da": "Spørg ikke næste gang",
-        "de": "Nächstes Mal nicht fragen",
-        "pt": "Não perguntar na próxima vez",
-        "fr": "Ne pas demander la prochaine fois"
-    },
-    "SKIP_SUBMIT_CONFIRMATION": {
-        "en": "Avoid having to confirm each time when sending reports about badly handled websites using the addon popup",
-        "da": "Undgå at skulle bekræfte hver gang når der sendes rapport omkring dårligt håndterede websites via addon popuppen",
-        "de": "Nicht jedes Mal bestätigen, wenn Sie Berichte über schlecht gehandhabte Websites über das Addon-Popup senden.",
-        "pt": "Evite ter que confirmar toda vez que enviar relatórios sobre sites mal administrados usando o pop-up do complemento",
-        "fr": "Évitez de devoir confirmer à chaque fois lors de l'envoi de rapports sur des sites mal gérés à l'aide de la fenêtre contextuelle de l'extension"
+        "en": "Quietly Options",
+        "da": "Quietly indstillinger",
+        "de": "Quietly Einstellungen",
+        "pt": "Opções do Quietly",
+        "fr": "Options de Quietly"
     },
     "UTILITY": {
         "en": "UTILITY",
@@ -1459,11 +1403,11 @@ const translations = {
         "fr": "Cacher de la détection"
     },
     "HIDE_FROM_DETECTION_HELP": {
-        "en": "Make sure this element and its children, is never detected by Consent-O-Matic",
-        "da": "Sørg for, at dette element og dets børn aldrig bliver opdaget af Consent-O-Matic",
-        "de": "Stellen Sie sicher, dass dieses Element und seine untergeordneten Elemente niemals von Consent-O-Matic erkannt werden",
-        "pt": "Certifique-se de que este elemento e seus filhos nunca sejam detectados pelo Consent-O-Matic",
-        "fr": "Assurez-vous que cet élément et ses enfants ne sont jamais détectés par Consent-O-Matic"
+        "en": "Make sure this element and its children, is never detected by Quietly",
+        "da": "Sørg for, at dette element og dets børn aldrig bliver opdaget af Quietly",
+        "de": "Stellen Sie sicher, dass dieses Element und seine untergeordneten Elemente niemals von Quietly erkannt werden",
+        "pt": "Certifique-se de que este elemento e seus filhos nunca sejam detectados pelo Quietly",
+        "fr": "Assurez-vous que cet élément et ses enfants ne sont jamais détectés par Quietly"
     },
     "FORCE_HIDE": {
         "en": "Force hide",

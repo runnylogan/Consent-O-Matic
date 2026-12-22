@@ -1,7 +1,8 @@
 import ConsentEngine from "./ConsentEngine.js";
 import CMP from "./CMP.js";
 import Tools from "./Tools.js";
-import { discover, exploreOptions, openerRule, bannerSignature } from "./Discovery.js";
+import GDPRConfig from "./GDPRConfig.js";
+import { discover, exploreOptions, openerRule, bannerSignature, classifyToggles, classifyButtons, controlLabel, generatedHost, productOfElement, moveRule } from "./Discovery.js";
 import { showReview, teachMode, showChoicePrompt } from "./DiscoveryUI.js";
 import { localGet, localSet, localRemove } from "./storage.js";
 
@@ -68,6 +69,73 @@ export function dryRun(rule) {
     } catch (e) {
         return { ok: false, detail: String(e) };
     }
+}
+
+/** Every click in a rule, with where it sits in it. */
+function clicksIn(node, out = []) {
+    if (Array.isArray(node)) node.forEach((n) => clicksIn(n, out));
+    else if (node && typeof node === "object") {
+        if (node.type === "click") out.push(node);
+        else Object.values(node).forEach((v) => clicksIn(v, out));
+    }
+    return out;
+}
+
+/** Without clicking anything: is every button and switch of the rule here, saying what it said, with no switch it misses? */
+function sameControls(rule, banner) {
+    const name = Object.keys(rule)[0];
+    if (!dryRun(rule).ok) return false;
+    const clicks = clicksIn(rule[name].methods);
+    const found = new Set();
+    for (const c of clicks) {
+        const el = Tools.find(c).target;
+        if (!c.label || !el || controlLabel(el) !== c.label) return false;
+        found.add(el);
+    }
+    const consent = rule[name].methods.find((m) => m.name === "DO_CONSENT")?.action;
+    // Accept-or-reject must not stand in for choices this banner offers and the other site's did not.
+    if (!consent) {
+        const { acceptAll, rejectAll, manage } = classifyButtons(banner);
+        if (manage.length || classifyToggles(banner).some((t) => !t.necessary)) return false;
+        if ([...acceptAll, ...rejectAll].some((b) => !found.has(b.el))) return false;
+    }
+    for (const c of consent?.consents || []) {
+        const box = Tools.find({ target: c.toggleAction.parent || c.toggleAction.target }).target;
+        if (box && classifyToggles(box).some((t) => !t.necessary && !found.has(t.el))) return false;
+    }
+    return clicks.length > 0;
+}
+
+/** What the review card shows for a rule that came from another site. */
+function describeRule(body) {
+    const method = (name) => body.methods.find((m) => m.name === name)?.action;
+    const save = clicksIn(method("SAVE_CONSENT"));
+    const binary = save.length > 1 || method("SAVE_CONSENT")?.type === "list";
+    const either = method("SAVE_CONSENT")?.actions?.find((a) => a.type === "ifallowall");
+    return {
+        accept: either?.trueAction?.label, reject: either?.falseAction?.label,
+        save: binary ? undefined : save[0]?.label,
+        manage: clicksIn(method("OPEN_OPTIONS"))[0]?.label,
+        toggles: (method("DO_CONSENT")?.consents || []).map((c) => ({ label: c.toggleAction.label, type: c.type })),
+        confidence: 1
+    };
+}
+
+/** A rule saved on another site that uses the same cookie product and fits this page exactly, or null. */
+export function matchSavedRule(customRules, host, banner) {
+    const product = productOfElement(banner);
+    if (!product) return null;
+    for (const [name, body] of Object.entries(customRules)) {
+        const from = generatedHost(name);
+        // ":open" rules only lead to another page, so there is nothing to compare.
+        if (!from || from === host || name.endsWith(":open") || body.product !== product) continue;
+        try {
+            const moved = moveRule(name, body, host);
+            const rule = { [moved.name]: moved.body };
+            if (sameControls(rule, banner)) return { name: moved.name, rule, analysis: describeRule(moved.body), banner, reusedFrom: from, product };
+        } catch (e) { console.warn("Quietly discovery: could not check the rule from " + from, e); }
+    }
+    return null;
 }
 
 function applyTypes(result, types) {
@@ -149,24 +217,24 @@ export async function startTeach(ctx) {
 export async function runDiscovery(ctx) {
     const { host, generalSettings } = ctx;
     if (started) return;
-    if (generalSettings && generalSettings.discoveryEnabled === false) { console.info("Consent-O-Matic discovery: switched off in settings"); return; }
+    if (generalSettings && generalSettings.discoveryEnabled === false) { console.info("Quietly discovery: switched off in settings"); return; }
 
     started = true;
-    console.info("Consent-O-Matic discovery: started on " + host + (ctx.engineSawCMP ? " (a known rule ran first)" : ""));
+    console.info("Quietly discovery: started on " + host + (ctx.engineSawCMP ? " (a known rule ran first)" : ""));
     // A known rule ran first: give it time to clear its banner, then look for one that is still showing.
     if (ctx.engineSawCMP) {
         await new Promise((r) => setTimeout(r, 4000));
         // Its banner is gone (or never showed): the known rule did its job, and whatever keyword-bearing widget is left
         // on the page (a "cookie settings" button, a footer) is not a banner to learn.
         if (ctx.knownBannerShowing && !ctx.knownBannerShowing()) {
-            console.info("Consent-O-Matic discovery: the known rule's banner is no longer showing, nothing to do");
+            console.info("Quietly discovery: the known rule's banner is no longer showing, nothing to do");
             return;
         }
     }
     let result = await waitForCandidate((await localGet(NOT_BANNER_KEY, {}))[host]);
     if (manual) return;
-    if (!result) { console.info("Consent-O-Matic discovery: no banner showing, nothing to do"); return; } // say nothing on the page
-    console.info("Consent-O-Matic discovery: banner found" + (result.needsOptions ? " with a more-options control" : ""));
+    if (!result) { console.info("Quietly discovery: no banner showing, nothing to do"); return; } // say nothing on the page
+    console.info("Quietly discovery: banner found" + (result.needsOptions ? " with a more-options control" : ""));
 
     panelOpen = true;
     try {
@@ -188,10 +256,16 @@ async function offerRule(ctx, result) {
         result.openerRule = pending.openerRule;
     }
 
+    const reused = !pending && matchSavedRule(await GDPRConfig.getCustomRuleLists(), host, result.banner);
+    if (reused) {
+        await reviewAndSave(ctx, reused, { ok: true, detail: "Every button and switch matches" }, notBanner);
+        return;
+    }
+
     if (result.needsOptions) {
         const choice = await showChoicePrompt("This banner has more options",
             "It has a “" + result.analysis.manage + "” control. Open it so I can set your preferences there instead of just accepting or rejecting?",
-            [["open", "Open it", true], ["binary", "Just accept/reject", false], ["no", "Not a cookie banner", false]]);
+            [["open", "Open it", true], ["binary", "Just accept/reject", false], ["no", "Not a banner", false]]);
         if (choice === "no") await notBanner();
         if (choice === "no" || choice === "close") return;
         if (choice === "open") {
@@ -206,7 +280,7 @@ async function offerRule(ctx, result) {
             }
             // Nothing appeared in place: either it navigated (pending was kept for the next page) or it opens nothing readable.
             const choice2 = await showChoicePrompt("Couldn’t read the options",
-                "Nothing I can read appeared. Show me which buttons to use?", [["teach", "Teach it", true], ["no", "Not a cookie banner", false]]);
+                "Nothing I can read appeared. Show me which buttons to use?", [["teach", "Teach it", true], ["no", "Not a banner", false]]);
             if (choice2 === "no") await notBanner();
             if (choice2 !== "teach") return;
             const taught = await teachMode(host);
@@ -234,5 +308,5 @@ async function offerRule(ctx, result) {
 function showFallbackPrompt() {
     return showChoicePrompt("Cookie banner not recognised",
         "I found a banner but couldn’t verify a rule for it. Show me which buttons to use?",
-        [["teach", "Teach it", true], ["no", "Not a cookie banner", false]]);
+        [["teach", "Teach it", true], ["no", "Not a banner", false]]);
 }

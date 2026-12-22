@@ -3,6 +3,7 @@ import { JsonParser } from "./jsonParser.js";
 import { CaviDraggable } from "./draggable.js";
 import { DomParser } from "./domParser.js";
 import Language from "../../Language.js";
+import { keepReuseDetails } from "../../reuseDetails.js";
 
 let cmpJson = null;
 let customCmpJson = null;
@@ -15,6 +16,7 @@ let ctrlPressed = false;
 let undoQueue = [];
 
 let loadedCmp = null;
+let loadedRule; // as loaded, for what the form cannot hold
 
 document.addEventListener("keydown", (evt) => {
     if (evt.key === "Control") {
@@ -181,12 +183,14 @@ function loadFromCmpJson(json, selectedKey) {
 
     JsonParser.parseCmp(json).then((cmpDom) => {
         loadFromDom(cmpDom, selectedKey);
+        loadedRule = json;
     }).catch((e) => {
         console.error(e);
     });
 }
 
 function loadFromDom(cmpDom, name) {
+    loadedRule = undefined;
     undoQueue = [];
 
     document.querySelector(".step3 .rules").innerHTML = "";
@@ -256,7 +260,7 @@ document.querySelector(".step3 .uncollapse").addEventListener("click", () => {
 switchView("step1");
 
 async function saveCmp(dom, exportJson = false) {
-    let json = await DomParser.parseDom(dom);
+    let json = keepReuseDetails(loadedRule, await DomParser.parseDom(dom));
 
     let cmpName = document.querySelector(".step3 .cmpName input").value;
 

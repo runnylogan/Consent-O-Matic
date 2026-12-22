@@ -12,7 +12,6 @@ if (frontTab){
 
         let activeInput = document.querySelector(".siteselector input");
         document.querySelector("#site").textContent = url;
-        document.querySelector("#unhandled_site").textContent = url;
         document.querySelector("#teach").addEventListener("click", function () {
             chrome.tabs.sendMessage(tabs[0].id, "StartTeach");
             window.close();
@@ -27,37 +26,6 @@ if (frontTab){
         });
         activeInput.addEventListener("input", () => {
             GDPRConfig.setPageActive(url, activeInput.checked);
-        });
-
-        GDPRConfig.getDebugValues().then((settings) => {
-            let confirmationInput = document.querySelector("#no-confirmation");
-            confirmationInput.checked = (settings.skipSubmitConfirmation === true);
-
-            confirmationInput.addEventListener("input", () => {
-                settings.skipSubmitConfirmation = confirmationInput.checked;
-                GDPRConfig.setDebugValues(settings);
-            });
-
-            document.querySelector("#unhandled").addEventListener("click", () => {
-                document.querySelector(".fronttab").style.display = "none";
-                document.querySelector(".unhandledtab").style.display = "block";
-                if (settings.skipSubmitConfirmation){
-                    document.querySelector("#unhandled_send").click();
-                }
-            });
-            document.querySelector("#unhandled_cancel").addEventListener("click", () => {
-                document.querySelector(".unhandledtab").style.display = "none";
-                document.querySelector(".fronttab").style.display = "block";
-                window.close();
-            });
-            document.querySelector("#unhandled_send").addEventListener("click", () => {
-                fetch("https://gdprconsent.projects.cavi.au.dk/report.php?url=" + encodeURIComponent(url));
-                document.querySelector(".unhandledtab").style.display = "none";
-                document.querySelector(".unhandledtab_complete").style.display = "block";
-                setTimeout(() => {
-                    window.close();
-                }, 1250);
-            });
         });
     });
 

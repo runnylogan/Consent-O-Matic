@@ -29,7 +29,7 @@ export function normaliseImport(obj) {
 
 export function validateBackup(obj) {
     if (!obj || typeof obj !== "object") throw new Error("Not a JSON object");
-    if (obj.format !== BACKUP_FORMAT) throw new Error("Not a Consent-O-Matic backup file");
+    if (obj.format !== BACKUP_FORMAT) throw new Error("Not a Quietly backup file");
     if (typeof obj.version !== "number" || obj.version > BACKUP_VERSION) throw new Error("Backup was made by a newer version");
     if (!obj.customRuleLists || typeof obj.customRuleLists !== "object" || Array.isArray(obj.customRuleLists)) {
         throw new Error("Backup has no ruleset");

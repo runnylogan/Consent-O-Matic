@@ -1,4 +1,4 @@
-import { CONSENT_TYPE_NAMES, TOGGLE_SELECTOR, generateRuleFromPicks, uniqueSelector, containerOf, bannerTarget, toggleShown, whereIs } from "./Discovery.js";
+import { CONSENT_TYPE_NAMES, TOGGLE_SELECTOR, generateRuleFromPicks, uniqueSelector, containerOf, controlLabel, bannerTarget, toggleShown, whereIs } from "./Discovery.js";
 
 // All UI lives in a closed shadow root so page CSS cannot break it and it cannot break the page.
 function createHost() {
@@ -13,11 +13,11 @@ function createHost() {
         .card{width:340px;max-width:calc(100vw - 32px);background:#fff;color:#1b1f27;border-radius:16px;
               box-shadow:0 12px 40px rgba(16,24,40,.28),0 0 0 1px rgba(16,24,40,.08);overflow:hidden;font-size:13px;line-height:1.45}
         @media (prefers-color-scheme:dark){.card{background:#1d2129;color:#e8ebf2;box-shadow:0 12px 40px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.1)}
-            .muted{color:#9aa3b5!important}.row{border-color:#2d3340!important}select,button.ghost{background:#272c37!important;color:#e8ebf2!important;border-color:#394052!important}}
+            .muted,.grip{color:#9aa3b5!important}.row{border-color:#2d3340!important}select,button.ghost{background:#272c37!important;color:#e8ebf2!important;border-color:#394052!important}}
         header{display:flex;gap:10px;align-items:center;padding:14px 16px 6px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
         header.dragging{cursor:grabbing}
         header:focus-visible{outline:3px solid #9db4ff;outline-offset:-3px}
-        .grip{margin-left:auto;color:#98a2b3;font-size:16px;letter-spacing:-2px;line-height:1}
+        .grip{margin-left:auto;color:#667085;font-size:16px;letter-spacing:-2px;line-height:1}
         .dot{width:28px;height:28px;border-radius:9px;background:linear-gradient(135deg,#4f7cff,#7b4fff);display:grid;place-items:center;color:#fff;font-weight:700}
         h1{font-size:14px;margin:0;font-weight:650}
         .muted{color:#667085;font-size:12px}
@@ -32,6 +32,9 @@ function createHost() {
         button:hover{filter:brightness(1.08)}button:focus-visible,select:focus-visible{outline:3px solid #9db4ff;outline-offset:2px}
         button.ghost{background:#fff;color:#344054;border:1px solid #d0d5dd}
         button[disabled]{opacity:.5;cursor:not-allowed}
+        .card{position:relative}
+        button.x{position:absolute;top:8px;right:8px;background:none;color:inherit;font-size:18px;line-height:1;padding:4px 8px}
+        .card.closable header{padding-right:44px}
         @media (prefers-reduced-motion:no-preference){.card{animation:in .22s ease-out}@keyframes in{from{transform:translateY(12px);opacity:0}}}
     `;
     shadow.appendChild(style);
@@ -110,16 +113,19 @@ export function showChoicePrompt(title, text, buttons) {
             *{box-sizing:border-box;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
             .card{width:320px;padding:14px 16px;border-radius:16px;background:#fff;color:#1b1f27;font-size:13px;line-height:1.45;
                   box-shadow:0 12px 40px rgba(16,24,40,.28),0 0 0 1px rgba(16,24,40,.08)}
-            @media (prefers-color-scheme:dark){.card{background:#1d2129;color:#e8ebf2}button.ghost{background:#272c37;color:#e8ebf2;border-color:#394052}}
             h1{font-size:14px;margin:0 0 4px}p{margin:0 0 12px;color:#667085}
+            @media (prefers-color-scheme:dark){.card{background:#1d2129;color:#e8ebf2}p{color:#9aa3b5}button.ghost{background:#272c37;color:#e8ebf2;border-color:#394052}}
             button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:8px 12px;cursor:pointer;background:#4f46e5;color:#fff;margin:0 8px 6px 0}
             button.ghost{background:#fff;color:#344054;border:1px solid #d0d5dd}
+            .card{position:relative}h1{padding-right:28px}
+            button.x{position:absolute;top:8px;right:8px;margin:0;background:none;color:inherit;font-size:18px;line-height:1;padding:4px 8px}
             button:focus-visible{outline:3px solid #9db4ff;outline-offset:2px}
           </style>
-          <div class="card" role="dialog" aria-label="Consent-O-Matic">
+          <div class="card" role="dialog" aria-label="Quietly">
             <h1>${esc(title)}</h1>
             <p>${esc(text)}</p>
             ${buttons.map(([id, label, primary]) => `<button data-id="${esc(id)}" class="${primary ? "" : "ghost"}">${esc(label)}</button>`).join("")}
+            <button class="x" data-id="close" aria-label="Close">×</button>
           </div>`;
         document.documentElement.appendChild(host);
         const finish = (v) => { host.remove(); resolve(v); };
@@ -149,8 +155,8 @@ export function showReview(result, dryRun) {
             return sel;
         });
 
-        const conf = a.confidence >= 0.8 ? ["High confidence", "ok"] : a.confidence >= 0.6 ? ["Medium confidence", "warn"] : ["Low confidence", "bad"];
-        const dry = dryRun.ok ? ["Dry run passed", "ok"] : ["Dry run failed", "bad"];
+        const conf = result.reusedFrom ? ["Matches " + result.reusedFrom, "ok"] : a.confidence >= 0.8 ? ["High confidence", "ok"] : a.confidence >= 0.6 ? ["Medium confidence", "warn"] : ["Low confidence", "bad"];
+        const dry = dryRun.ok ? ["All buttons found", "ok"] : ["Check failed", "bad"];
 
         const rows = [];
         const addRow = (label, value) => value && rows.push(el("div", { class: "row" }, el("span", {}, label), el("span", { class: "badge" }, value)));
@@ -166,13 +172,17 @@ export function showReview(result, dryRun) {
 
         // A rule you taught yourself can still be saved when the live check fails: the page may have changed while you taught it.
         const save = el("button", { onclick: () => done("save", { types: typeSelects.map(s => s.value) }) },
-            dryRun.ok ? "Save rule" : (result.taught ? "Save anyway" : "Save rule"));
+            dryRun.ok || !result.taught ? "Save" : "Save anyway");
         if (!dryRun.ok && !result.taught) save.setAttribute("disabled", "");
 
-        const card = el("div", { class: "card", role: "dialog", "aria-label": "Consent-O-Matic: new banner" },
-            el("header", {}, el("div", { class: "dot" }, "C"),
+        // Outside the header: the header captures the pointer for dragging, which would swallow the click.
+        const close = el("button", { class: "x", "aria-label": "Close", onclick: () => done("dismiss") }, "×");
+        const card = el("div", { class: "card closable", role: "dialog", "aria-label": "Quietly: new banner" },
+            el("header", {}, el("div", { class: "dot" }, "Q"),
                 el("div", {}, el("h1", {}, "New cookie banner found"),
-                    el("div", { class: "muted" }, "No rule covers this site yet."))),
+                    el("div", { class: "muted" }, result.reusedFrom
+                    ? `Same ${result.product} banner as ${result.reusedFrom}. Check it, then save.`
+                    : "No rule covers this site yet."))),
             el("div", { class: "body" },
                 el("div", { class: "row", style: "border-top:0" },
                     el("span", { class: "badge " + conf[1] }, conf[0]), el("span", { class: "badge " + dry[1], title: dryRun.detail || "" }, dry[0])),
@@ -182,7 +192,8 @@ export function showReview(result, dryRun) {
                 el("button", { class: "ghost", onclick: () => done("teach") }, "Teach it"),
                 // A rule you taught is yours to throw away; only a detected box can be flagged as not a banner.
                 el("button", { class: "ghost", onclick: () => done(result.taught ? "dismiss" : "notBanner") },
-                    result.taught ? "Discard" : "Not a cookie banner")));
+                    result.taught ? "Discard" : "Not a banner")),
+            close);
         shadow.appendChild(card);
         makeDraggable(host, card.querySelector("header"));
         save.focus();
@@ -214,7 +225,7 @@ export function teachMode(hostname) {
         const cancel = el("button", { class: "ghost" }, "Cancel");
         const browse = el("button", { class: "ghost", title: "Clicks go to the page so you can expand sections; they are replayed when the rule runs" }, "Expand");
         const teachCard = el("div", { class: "card" },
-            el("header", {}, el("div", { class: "dot" }, "C"), el("h1", {}, "Teach Consent-O-Matic")), msg,
+            el("header", {}, el("div", { class: "dot" }, "Q"), el("h1", {}, "Teach Quietly")), msg,
             el("footer", {}, skip, done, browse, cancel));
         shadow.appendChild(teachCard);
         makeDraggable(host, teachCard.querySelector("header"));
@@ -265,7 +276,7 @@ export function teachMode(hostname) {
             const where = whereIs(el, picks.banner, picks.panel);
             const scope = where === "panel" ? picks.panel : picks.banner;
             const selector = uniqueSelector(el, scope);
-            picks.info.set(el, { where, selector });
+            picks.info.set(el, { where, selector, label: controlLabel(el) });
             let found = null;
             try { found = scope.querySelectorAll(selector); } catch (e) { /* invalid selector */ }
             if (!found || found.length !== 1 || found[0] !== el) picks.problems.push("Could not build a reliable selector for \"" + (el.textContent || el.tagName).trim().slice(0, 30) + "\"");

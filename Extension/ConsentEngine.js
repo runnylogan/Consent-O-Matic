@@ -278,7 +278,7 @@ export default class ConsentEngine {
                                 }
                                 if (!(self.numClicks > 0)) {
                                     if (ConsentEngine.debugValues.debugLog) {
-                                        console.log("Consent-O-Matic click count was 0 for CMP:", self.numClicks, cmp.name);
+                                        console.log("Quietly click count was 0 for CMP:", self.numClicks, cmp.name);
                                     }
                                 }
 

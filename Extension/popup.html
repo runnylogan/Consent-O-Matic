@@ -9,40 +9,16 @@
 
 <body class="popup">
     <div class="pane fronttab">
-        <img src="logo.svg">
-        <div class="pane">
-            <div class="notworking">
-                <div>[[AUTOFILL_NOT_WORKING]]</div>
-                <div>
-                    <button id="unhandled">[[LET_US_KNOW]]</button>
-                </div>
-            </div>
-            <div class="keeprunning">
-                <div>[[KEEP_RUNNING]]</div>
-                <label class="siteselector"><input type="checkbox" checked><span id="site"></span></label>
-            </div>
-            <div>
-                <button id="teach" class="ghost">Teach this site</button>
-            </div>
-            <div>
-                <button id="settings">[[MORE_ADDON_SETTINGS]]</button>
-            </div>
+        <div class="brand">
+            <img src="logo.svg" alt="">
+            <h1>Quietly</h1>
         </div>
-    </div>
-    <div class="pane unhandledtab" style="display:none">
-        <div>[[ARE_YOU_SURE]]</div>
-        <em><span id="unhandled_site"></span></em>
-        <div>[[UNHANDLED_EXPLAINER]]</div>
-        <div>
-            <button id="unhandled_cancel">[[CANCEL]]</button>
-            <button id="unhandled_send">[[SEND]]</button>
+        <button id="teach">[[TEACH_THIS_SITE]]</button>
+        <div class="keeprunning">
+            <div>[[KEEP_RUNNING]]</div>
+            <label class="siteselector"><input type="checkbox" checked><span id="site"></span></label>
         </div>
-        <div class="centeredlabel"><input type="checkbox" id="no-confirmation"><label
-                for="no-confirmation">[[NO-CONFIRM]]</label></div>
-    </div>
-    <div class="pane unhandledtab_complete" style="display:none">
-        <img src="logo.svg">
-        <div>[[THANKS]]</div>
+        <button id="settings" class="ghost">[[MORE_ADDON_SETTINGS]]</button>
     </div>
     <script src="ui.js"></script>
 </body>

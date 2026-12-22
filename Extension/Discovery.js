@@ -117,6 +117,12 @@ function labelFor(el) {
     return text;
 }
 
+/** The words on a button or switch, kept in the rule so another site's copy of the banner can be compared. Digits are blanked. */
+export function controlLabel(el) {
+    const text = el.matches(TOGGLE_SELECTOR) ? labelFor(el) : cleanText(el);
+    return text.replace(/\d+/g, "#").replace(/\s+/g, " ").trim().slice(0, 80);
+}
+
 // ---------- Selector generation ----------
 
 const UNSTABLE = /^(css-|sc-|jsx-|_|[a-z]{1,2}[0-9a-f]{5,}|[0-9a-f]{8,}|.*[0-9]{4,}.*)/i;
@@ -422,7 +428,7 @@ export function generateRule(banner, hostname) {
     if (manage && hiddenToggles && !unreadable) {
         methods.push({
             name: "OPEN_OPTIONS",
-            action: { type: "click", parent, target: sel(manage.el, banner) }
+            action: { type: "click", parent, target: sel(manage.el, banner), label: controlLabel(manage.el) }
         });
     }
 
@@ -433,7 +439,7 @@ export function generateRule(banner, hostname) {
         const consents = visibleToggles.map(t => ({
             type: t.type,
             matcher: { type: "checkbox", parent, target: sel(t.el, banner) },
-            toggleAction: { type: "click", parent, target: sel(t.el, banner) }
+            toggleAction: { type: "click", parent, target: sel(t.el, banner), label: controlLabel(t.el) }
         }));
         methods.push({ name: "DO_CONSENT", action: { type: "consent", consents } });
         analysis.toggles = visibleToggles.map(t => ({ label: t.label, type: t.type, hidden: t.hidden }));
@@ -442,7 +448,7 @@ export function generateRule(banner, hostname) {
         if (save) {
             methods.push({
                 name: "SAVE_CONSENT",
-                action: { type: "click", parent, target: sel(save.el, banner) }
+                action: { type: "click", parent, target: sel(save.el, banner), label: controlLabel(save.el) }
             });
         }
         analysis.confidence = save ? 0.85 : 0.6;
@@ -450,7 +456,7 @@ export function generateRule(banner, hostname) {
         // Binary path: choose accept-all or reject-all depending on the user's settings.
         analysis.toggles = [];
         if (accept && reject && uniqueSelector(accept.el, banner) === uniqueSelector(reject.el, banner)) return null;
-        const press = (b) => b && { type: "click", parent, target: sel(b.el, banner) };
+        const press = (b) => b && { type: "click", parent, target: sel(b.el, banner), label: controlLabel(b.el) };
         const actions = binaryActions(press(accept), press(reject));
         if (actions.length) methods.push({ name: "SAVE_CONSENT", action: { type: "list", actions } });
         analysis.confidence = accept && reject ? 0.8 : 0.5;
@@ -467,10 +473,10 @@ export function generateRule(banner, hostname) {
 
     const name = ruleNameFor(hostname, banner);
     const rule = {
-        [name]: {
+        [name]: withProduct({
             detectors: detectorsFor(hostname, (extra) => bannerTarget(banner, bannerSelector, extra)),
             methods
-        }
+        }, banner)
     };
 
     const result = { name, rule, analysis };
@@ -498,6 +504,36 @@ const GENERATED = /^(?:auto|taught):/;
 export const isGeneratedName = (name) => GENERATED.test(name);
 /** The site a generated rule was made for, or undefined for any other rule. */
 export const generatedHost = (name) => /^(?:auto|taught):([^:]+):/.exec(name)?.[1];
+
+// Cookie tools sold to many sites, told apart by the ids and classes they put on the page.
+const PRODUCTS = [
+    ["OneTrust", ["#onetrust-consent-sdk", "#onetrust-banner-sdk", "#onetrust-pc-sdk"]],
+    ["Cookiebot", ["#CybotCookiebotDialog"]],
+    ["Didomi", ["#didomi-host"]],
+    ["Quantcast", ["#qc-cmp2-container", ".qc-cmp2-container"]],
+    ["TrustArc", ["#truste-consent-track", ".truste_box_overlay"]],
+    ["CookieYes", [".cky-consent-container", ".cky-modal"]],
+    ["Complianz", ["#cmplz-cookiebanner-container"]],
+    ["Iubenda", ["#iubenda-cs-banner"]],
+    ["Osano", [".osano-cm-window", ".osano-cm-dialog"]]
+];
+
+export function productOfElement(el) {
+    return PRODUCTS.find(([, marks]) => el.closest(marks.join()) || el.querySelector(marks.join()))?.[0];
+}
+
+// Kept in the rule itself: its selectors may only name a wrapper around the product's own elements.
+const withProduct = (body, banner) => {
+    const product = productOfElement(banner);
+    return product ? { ...body, product } : body;
+};
+
+/** A copy of a generated rule that applies on another site. */
+export function moveRule(name, body, hostname) {
+    const copy = structuredClone(body);
+    for (const d of copy.detectors) d.presentMatcher = d.presentMatcher.map((m) => m.type === "url" ? hostMatcher(hostname) : m);
+    return { name: name.replace(/^(auto|taught):[^:]+:/, (all, kind) => `${kind}:${hostname}:`), body: copy };
+}
 
 /** A rule we built that sets the choices but has no save step: the banner staying on screen is expected. */
 export function leavesSavingToUser(name, rule) {
@@ -545,7 +581,8 @@ export function generateRuleFromPicks(picks, hostname) {
         const selector = known ? known.selector : uniqueSelector(el, where === "panel" ? panel : banner);
         return { parent: parents[where] || parents.banner, target: { selector } };
     };
-    const click = (el) => ({ type: "click", ...act(el) });
+    // The label noted when the element was picked wins: it may have left the page since.
+    const click = (el) => ({ type: "click", ...act(el), label: picks.info?.get(el)?.label ?? controlLabel(el) });
     const toggleList = picks.toggles || [];
     const parentOf = parentToggles(toggleList);
     const typeOf = (t) => parentOf.has(t) ? pickType(parentOf.get(t)) : pickType(t);
@@ -597,10 +634,7 @@ export function generateRuleFromPicks(picks, hostname) {
         taught: true,
         name,
         rule: {
-            [name]: {
-                detectors: detectorsFor(hostname, bannerTargetFor),
-                methods
-            }
+            [name]: withProduct({ detectors: detectorsFor(hostname, bannerTargetFor), methods }, banner)
         },
         analysis: {
             bannerSelector,
@@ -642,7 +676,7 @@ export async function exploreOptions(result, doc = document, hostname = location
     const banner = result.banner;
     const bannerSelector = result.analysis.bannerSelector;
     // Selector must be computed before the click changes the DOM.
-    const openAction = { type: "click", parent: { selector: bannerSelector }, target: sel(result.manageEl, banner) };
+    const openAction = { type: "click", parent: { selector: bannerSelector }, target: sel(result.manageEl, banner), label: controlLabel(result.manageEl) };
     const manageText = result.analysis.manage;
 
     result.manageEl.click();
@@ -676,7 +710,7 @@ export async function exploreOptions(result, doc = document, hostname = location
         { name: "OPEN_OPTIONS", action: openAction },
         ...open.filter(m => m.name === "DO_CONSENT" || m.name === "SAVE_CONSENT")
     ];
-    const rule = { [result.name]: { detectors: first.detectors, methods } };
+    const rule = { [result.name]: { ...first, methods } };
     const analysis = { ...opened.analysis, manage: manageText, bannerSelector, confidence: Math.min(opened.analysis.confidence, 0.85) };
     return { name: result.name, rule, analysis, banner, panel };
 }
@@ -736,7 +770,7 @@ function ruleFromExpanded(result, expanded, panel, hostname) {
     const panelSelector = uniqueSelector(panel);
     const scoped = banner.isConnected && (panel === banner || banner.contains(panel)) ? null : panel;
     const info = new Map();
-    const note = (el, selector) => info.set(el, { where: scoped ? "panel" : "banner", selector });
+    const note = (el, selector) => info.set(el, { where: scoped ? "panel" : "banner", selector, label: controlLabel(el) });
     expanded.reveals.forEach(r => note(r.el, r.selector));
     const root = scoped || panel;
     expanded.toggles.forEach(t => note(t.el, uniqueSelector(t.el, root)));
@@ -746,13 +780,14 @@ function ruleFromExpanded(result, expanded, panel, hostname) {
         banner, bannerSelector, panel: scoped, panelSelector: scoped ? panelSelector : null, info,
         manage: result.manageEl, toggles: expanded.toggles, reveals: expanded.reveals, save: expanded.save
     };
-    if (result.manageEl) info.set(result.manageEl, { where: "banner", selector: uniqueSelector(result.manageEl, banner) });
+    if (result.manageEl) info.set(result.manageEl, { where: "banner", selector: uniqueSelector(result.manageEl, banner), label: controlLabel(result.manageEl) });
     const built = generateRuleFromPicks(picks, hostname);
     if (!built) return null;
     // Detect the original banner, not whatever the page swapped it for.
     const first = result.rule[result.name];
     const body = built.rule[built.name];
     body.detectors = first.detectors;
+    if (first.product) body.product = first.product;
     const name = result.name;
     return {
         name, rule: { [name]: body },

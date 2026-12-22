@@ -1,4 +1,6 @@
-# Consent-O-Matic
+# Quietly
+
+Quietly is a fork of [Consent-O-Matic](https://github.com/cavi-au/Consent-O-Matic). Most of this page is the original project's documentation; its store links install the original, not Quietly.
 
 <table><tr><td>
    <picture>
@@ -70,12 +72,7 @@ Consent-O-Matic uses the following set of permissions in the browser when instal
 * Information about tab URLs - You can turn the extension on/off on a page-by-page basis by clicking the icon. To check if it is enabled it needs to know the address of the page you are visiting
 * Storage - Your preferences and settings are stored directly in your browser
 
-The extension only communicates with the web in two situations:
-
-* When fetching and updating rule lists
-* When you report a website as not working through the extension icon menu (the **Let us know!** button)
-
-The URL of the website reported through the extension icon is [sent](https://github.com/cavi-au/Consent-O-Matic/blob/master/Extension/popup.js#L50) to a website hosted by Aarhus University in the form of a URI-encoded query string (e.g., LinkedIn will be reported as `https://gdprconsent.projects.cavi.au.dk/report.php?url=www.linkedin.com`). 
+The extension only communicates with the web when fetching and updating rule lists, and, if you set it up, when backing up to or restoring from your own GitHub repository.
 
 ## Installation
 
@@ -674,7 +671,7 @@ Putting it all together, here is a full example of a CMP "MyCMP" that has 2 cons
 - **Bundled rules** (`Extension/custom-rules.json`): copied into your custom rules once per bundle version. A newer version updates rules you have not edited; edited rules are left alone and deleted ones are not brought back. Includes ConsentMagic, BBC and a `google_cwiz` override that adds a hide step.
 - **Generated rules are host-scoped**: each carries a URL matcher for the site it was created on, and rules for banners with a "more options" control are built by opening it (after asking) and reading the toggles.
 - **About page**: statistics plus a recent-activity log of which rule handled each site and the settings in force (local only, not backed up).
-- **Separate identity**: add-on ID `consent-o-matic-fork@runnylogan`, name "Consent-O-Matic (Fork)", so it installs alongside (not over) upstream.
+- **Separate identity**: add-on ID `consent-o-matic-fork@runnylogan`, name "Quietly", so it installs alongside (not over) upstream.
 - **Visual refresh**: new icon, light/dark theme, restyled popup, options page and in-page progress card.
 
 Run the tests with `npm test`.

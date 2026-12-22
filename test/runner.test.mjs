@@ -60,7 +60,7 @@ test("Teach it on the review card keeps the opener rule, and Teach cannot stack 
     await pick("#s");
     await press("Skip");
     await press("Skip");
-    await press("Save rule");
+    await press("Save");
     const added = sent.filter((m) => m.startsWith("AddCustomRule|")).map((m) => Object.keys(JSON.parse(m.slice(14)))[0]);
     assert.equal(added.length, 2, added.join());
     assert.equal(added[1], "auto:a.test:p:open");

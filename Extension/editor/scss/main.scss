@@ -1,3 +1,5 @@
+@use "../../tokens";
+
 @keyframes blinky {
     from {opacity: 0;}
     to {opacity: 1;}
@@ -6,21 +8,22 @@
 $menuWidth: 15em;
 
 body {
-    background: #00309a;
-    background: linear-gradient(to right, rgba(0,48,154,1) 0%,rgba(0,22,91,1) 100%);
+    background: var(--bg);
+    color: var(--text);
     margin: 0;
     padding: 0;
-    font-family: sans-serif;
+    font-family: var(--font);
 }
 .header {
-    background: rgba(255,255,255,0.2);
     padding: 1em;
-    color: white;
 }
 .page {
     margin: 1em;
     padding: 1em;
-    background: rgba(255,255,255,0.75);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
     transition: margin-left 0.15s ease-out;
 }
 
@@ -35,7 +38,7 @@ body {
     box-sizing: border-box;
     
     .miniheader {
-        background: #a3aaffeb;
+        background: var(--accent-soft);
         text-align: center;
         font-weight: bold;
         padding-top: 0.6em;
@@ -55,8 +58,8 @@ body {
         .help {
             position: absolute;
             display: none;
-            background: white;
-            border: 1px solid black;
+            background: var(--surface);
+            border: 1px solid var(--border);
             max-width: 15em;
             padding: 0.5em;
             z-index: 1000;
@@ -96,8 +99,9 @@ body {
             width: 33%;
             max-width: 45em;
             box-sizing: border-box;
-            background: rgba(0,0,100,0.1);
-            border: 1px solid rgba(0,0,0,0.1);
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
             margin: 1em;
             padding: 1em;
             display: flex;
@@ -116,12 +120,13 @@ label, .label {
     padding: 1em;
     padding-top: 0.25em;
     width: 8em;
+    box-sizing: content-box;
     
     .help {
         position: absolute;
         display: none;
-        background: white;
-        border: 1px solid black;
+        background: var(--surface);
+        border: 1px solid var(--border);
         max-width: 15em;
         padding: 0.5em;
         z-index: 1000;
@@ -137,7 +142,7 @@ label, .label {
 /** Data layouting **/
 [data-type]{
     position: relative;
-    border: 1px dotted grey;
+    border: 1px dotted var(--muted);
     display: grid;
     grid-template-columns: auto 1fr;
     
@@ -145,9 +150,9 @@ label, .label {
         border: 0;
         padding: 0;
     }
-    &[data-type='action'] {background: greenyellow}
-    &[data-type='matcher'] {background: mediumslateblue}
-    &[data-type='detector'] {background: turquoise}
+    &[data-type='action'] {background: rgba(132,204,22,.28)}
+    &[data-type='matcher'] {background: rgba(123,104,238,.3)}
+    &[data-type='detector'] {background: rgba(45,212,191,.28)}
     &[data-type='method'] {
         display: block;
         border: none;
@@ -157,12 +162,12 @@ label, .label {
             font-weight: bold;
 
             &.customMethod {
-                color: blue;
+                color: var(--primary);
             }
         }
     }
-    &[data-type='consent'] {background: orchid}
-    &[data-type='domSelector'] {background: khaki}        
+    &[data-type='consent'] {background: rgba(218,112,214,.28)}
+    &[data-type='domSelector'] {background: rgba(234,179,8,.22)}
 }
 [data-bind="detectors"] {
     display: flex;
@@ -186,7 +191,7 @@ label, .label {
         display: block;
         padding: 0.25em;
         padding-left: 1em;
-        background: rgba(0,0,0,0.2);
+        background: var(--surface-2);
         cursor: move;
     }
     
@@ -228,7 +233,7 @@ label, .label {
                 content: "";
                 background: rgba(0,0,0,0.2);
                 pointer-events: none; 
-                border: 2px solid black;
+                border: 2px solid var(--text);
                 animation: blinky 0.5s ease-in-out alternate infinite;
             }
             &:hover:after {
@@ -255,7 +260,7 @@ body[data-view='step3'] .page {
 }
 
 div[data-plug]:empty {
-    background: orange;
+    background: rgba(249,115,22,.3);
     min-height: 3em;
     min-width: 5em;
     display: inline-block;
@@ -315,3 +320,13 @@ div[data-plug]:empty {
     border: 2px green solid;
     opacity: 1;
 }
+
+input, select, textarea, pre {
+    font: inherit;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: .25em .4em;
+}
+pre { overflow: auto; font-family: monospace; }
