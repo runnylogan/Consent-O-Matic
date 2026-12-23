@@ -1,6 +1,6 @@
 {
   "name": "consent-o-matic",
-  "version": "1.2.24",
+  "version": "1.2.25",
   "description": "A browser extension that tries to fill out GDPR consent popups for you",
   "license": "MIT",
   "repository": {
@@ -12,7 +12,7 @@
     "build-chromium": "webpack --env target=chromium",
     "build-safari": "webpack --env target=safari",
     "build": "webpack --env target=firefox && webpack --env target=chromium && webpack --env target=safari",
-    "test": "node --test test/discovery.test.mjs test/backup.test.mjs test/remote.test.mjs test/rules.test.mjs test/background.test.mjs test/runner.test.mjs test/engine.test.mjs test/content.test.mjs test/bugs-teach.test.mjs test/bugs-engine.test.mjs test/notbanner.test.mjs test/reuse.test.mjs test/editor-keep.test.mjs"
+    "test": "node --test test/discovery.test.mjs test/backup.test.mjs test/remote.test.mjs test/rules.test.mjs test/background.test.mjs test/runner.test.mjs test/engine.test.mjs test/content.test.mjs test/bugs-teach.test.mjs test/bugs-engine.test.mjs test/notbanner.test.mjs test/reuse.test.mjs test/editor-keep.test.mjs test/oneclick.test.mjs"
   },
   "dependencies": {
     "copy-webpack-plugin": "^14.0.0",

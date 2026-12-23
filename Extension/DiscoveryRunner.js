@@ -2,7 +2,7 @@ import ConsentEngine from "./ConsentEngine.js";
 import CMP from "./CMP.js";
 import Tools from "./Tools.js";
 import GDPRConfig from "./GDPRConfig.js";
-import { discover, exploreOptions, openerRule, bannerSignature, classifyToggles, classifyButtons, controlLabel, generatedHost, productOfElement, moveRule } from "./Discovery.js";
+import { discover, exploreOptions, openerRule, bannerSignature, classifyToggles, classifyButtons, oneClickRejects, controlLabel, generatedHost, productOfElement, moveRule } from "./Discovery.js";
 import { showReview, teachMode, showChoicePrompt } from "./DiscoveryUI.js";
 import { localGet, localSet, localRemove } from "./storage.js";
 
@@ -82,7 +82,7 @@ function clicksIn(node, out = []) {
 }
 
 /** Without clicking anything: is every button and switch of the rule here, saying what it said, with no switch it misses? */
-function sameControls(rule, banner) {
+function sameControls(rule, banner, rejectOnly) {
     const name = Object.keys(rule)[0];
     if (!dryRun(rule).ok) return false;
     const clicks = clicksIn(rule[name].methods);
@@ -94,9 +94,13 @@ function sameControls(rule, banner) {
     }
     const consent = rule[name].methods.find((m) => m.name === "DO_CONSENT")?.action;
     // Accept-or-reject must not stand in for choices this banner offers and the other site's did not.
+    const buttons = classifyButtons(banner);
+    const oneClicks = rejectOnly ? oneClickRejects(buttons) : [];
+    // A one-click button beats setting switches; a rule that presses it may pass over the banner's other choices.
+    if (oneClicks.length && (consent || !oneClicks.some((b) => found.has(b.el)))) return false;
     if (!consent) {
-        const { acceptAll, rejectAll, manage } = classifyButtons(banner);
-        if (manage.length || classifyToggles(banner).some((t) => !t.necessary)) return false;
+        const { acceptAll, rejectAll, manage } = buttons;
+        if (!oneClicks.length && (manage.length || classifyToggles(banner).some((t) => !t.necessary))) return false;
         if ([...acceptAll, ...rejectAll].some((b) => !found.has(b.el))) return false;
     }
     for (const c of consent?.consents || []) {
@@ -122,7 +126,7 @@ function describeRule(body) {
 }
 
 /** A rule saved on another site that uses the same cookie product and fits this page exactly, or null. */
-export function matchSavedRule(customRules, host, banner) {
+export function matchSavedRule(customRules, host, banner, { rejectOnly = false } = {}) {
     const product = productOfElement(banner);
     if (!product) return null;
     for (const [name, body] of Object.entries(customRules)) {
@@ -132,7 +136,7 @@ export function matchSavedRule(customRules, host, banner) {
         try {
             const moved = moveRule(name, body, host);
             const rule = { [moved.name]: moved.body };
-            if (sameControls(rule, banner)) return { name: moved.name, rule, analysis: describeRule(moved.body), banner, reusedFrom: from, product };
+            if (sameControls(rule, banner, rejectOnly)) return { name: moved.name, rule, analysis: describeRule(moved.body), banner, reusedFrom: from, product };
         } catch (e) { console.warn("Quietly discovery: could not check the rule from " + from, e); }
     }
     return null;
@@ -158,10 +162,10 @@ async function takePending() {
     return p;
 }
 
-async function waitForCandidate(notBanners, tries = 12, interval = 750) {
+async function waitForCandidate(notBanners, options, tries = 12, interval = 750) {
     for (let i = 0; i < tries; i++) {
         if (document.body) {
-            const found = discover(document, location.hostname, notBanners);
+            const found = discover(document, location.hostname, notBanners, options);
             if (found) return found;
         }
         await new Promise((r) => setTimeout(r, interval));
@@ -171,7 +175,7 @@ async function waitForCandidate(notBanners, tries = 12, interval = 750) {
 
 /** notBanner: how to remember that the detected box is not a banner; absent when the user picked it themselves. */
 async function reviewAndSave(ctx, result, dry, notBanner) {
-    const { host, consentTypes, onHandled } = ctx;
+    const { host } = ctx;
     for (;;) {
         const decision = await showReview(result, dry);
         if (decision.action === "dismiss") return;
@@ -187,6 +191,10 @@ async function reviewAndSave(ctx, result, dry, notBanner) {
         break;
     }
 
+    await saveAndRun(ctx, result);
+}
+
+async function saveAndRun({ consentTypes, onHandled }, result) {
     // Callback form: in every browser this resolves only once the background has stored the rule.
     const add = (rule) => new Promise((resolve) => chrome.runtime.sendMessage("AddCustomRule|" + JSON.stringify(rule), resolve));
     await add(result.rule);
@@ -231,14 +239,15 @@ export async function runDiscovery(ctx) {
             return;
         }
     }
-    let result = await waitForCandidate((await localGet(NOT_BANNER_KEY, {}))[host]);
+    const rejectOnly = !Object.values(ctx.consentTypes).includes(true);
+    let result = await waitForCandidate((await localGet(NOT_BANNER_KEY, {}))[host], { rejectOnly });
     if (manual) return;
     if (!result) { console.info("Quietly discovery: no banner showing, nothing to do"); return; } // say nothing on the page
     console.info("Quietly discovery: banner found" + (result.needsOptions ? " with a more-options control" : ""));
 
     panelOpen = true;
     try {
-        await offerRule(ctx, result);
+        await offerRule({ ...ctx, rejectOnly }, result);
     } finally {
         panelOpen = false;
     }
@@ -246,26 +255,40 @@ export async function runDiscovery(ctx) {
 
 /** The part of discovery that talks to the user about a banner it found. */
 async function offerRule(ctx, result) {
-    const { host } = ctx;
+    const { host, rejectOnly } = ctx;
     // Taken now: opening the options can change or remove the banner.
     const signature = bannerSignature(result.banner);
     const notBanner = () => flagNotBanner(host, signature);
     // Came here from a "more options" link on another page: save that page's opener rule together with this one.
     const pending = await takePending();
-    if (pending && !result.needsOptions && result.rule[result.name].methods.some((m) => m.name === "DO_CONSENT" && m.action && m.action.type === "consent")) {
+    if (pending && !result.needsOptions && (result.pressNow || result.rule[result.name].methods.some((m) => m.name === "DO_CONSENT" && m.action && m.action.type === "consent"))) {
         result.openerRule = pending.openerRule;
     }
 
-    const reused = !pending && matchSavedRule(await GDPRConfig.getCustomRuleLists(), host, result.banner);
+    // The user allows nothing and the banner has a button for exactly that: press it, with nothing to ask.
+    // Saving replaces the site's earlier rules, so where there is one the review card asks first.
+    const saved = await GDPRConfig.getCustomRuleLists();
+    if (result.pressNow && dryRun(result.rule).ok && !Object.keys(saved).some((name) => generatedHost(name) === host)) {
+        await saveAndRun(ctx, result);
+        return;
+    }
+
+    const reused = !pending && matchSavedRule(saved, host, result.banner, { rejectOnly });
     if (reused) {
         await reviewAndSave(ctx, reused, { ok: true, detail: "Every button and switch matches" }, notBanner);
         return;
     }
 
     if (result.needsOptions) {
+        // Named for what the other button will really do with these settings.
+        const { accept, reject, manage } = result.analysis;
+        const press = Object.values(ctx.consentTypes).includes(false) ? reject : accept;
+        // With no way to record anything there is no second choice to offer.
+        const records = result.rule[result.name].methods.some((m) => m.name === "SAVE_CONSENT");
+        const other = records && ["binary", press ? "Use “" + press + "”" : "Just hide it", false];
         const choice = await showChoicePrompt("This banner has more options",
-            "It has a “" + result.analysis.manage + "” control. Open it so I can set your preferences there instead of just accepting or rejecting?",
-            [["open", "Open it", true], ["binary", "Just accept/reject", false], ["no", "Not a banner", false]]);
+            "It has a “" + manage + "” control. Open it so I can set your preferences there?",
+            [["open", "Open it", true], other, ["no", "Not a banner", false]].filter(Boolean));
         if (choice === "no") await notBanner();
         if (choice === "no" || choice === "close") return;
         if (choice === "open") {

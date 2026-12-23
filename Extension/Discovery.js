@@ -17,11 +17,18 @@ const VENDOR_LIST = /\b(vendors?|partners?|suppliers?|third[- ]parties|companies
 
 const TEXT = {
     acceptAll: /\b(accept|allow|agree|consent to|got it|ok(ay)?|i understand|yes,? i)\b.*\b(all|everything)?\b|\b(accept|agree|allow all|alles akzeptieren|tout accepter|accepter|accetta|aceptar|akzeptieren|zustimmen)\b/i,
-    rejectAll: /\b(reject|decline|deny|refuse|disagree|no,? thanks|only (necessary|essential)|necessary only|essential only|continue without|ablehnen|refuser|tout refuser|rifiuta|rechazar|nur (notwendige|erforderliche))\b/i,
+    rejectAll: /\b(reject|decline|deny|refuse|disagree|no,? thanks|continue without|ablehnen|refuser|tout refuser|rifiuta|rechazar|nur (notwendige|erforderliche))\b/i,
     save: /\b(save|confirm|apply|submit|update|speichern|auswahl|enregistrer|confirmer|salva|guardar)\b/i,
     manage: /\b(manage|customi[sz]e|settings|preferences|options|more (info|options)|choices|configure|purposes|einstellungen|paramétrer|personnaliser|impostazioni|configurar|vendors?|partners?)\b/i,
-    necessary: /\b(necessary|essential|strictly|required|notwendig|erforderlich|nécessaire|necessari|necesari|technically)\b/i
+    necessary: /\b(necessary|essentials?|strictly|required|notwendig|erforderlich|nécessaire|necessari|necesari|technically)\b/i
 };
+
+// Wording that keeps to the essentials: once these words are gone nothing is left. Anything else it names ("marketing",
+// "all", "not only") stays behind, so an unfamiliar label is never taken for essentials-only.
+const ESSENTIALS_FILLER = /\b(accept|allow|agree( to)?|use|continue( with)?|i|yes|just|only|the|strictly|technically|necessary|essentials?|required|cookies?|all(?= (the )?(strictly )?(necessary|essential|required))|and (continue|close|proceed))\b|& (continue|close|proceed)\b|[^\p{L}&+]/giu;
+const essentialsOnly = (text) => TEXT.necessary.test(text) && /\b(accept|allow|agree|use|continue|only)\b/i.test(text)
+    && !text.replace(ESSENTIALS_FILLER, "");
+const isReject = (text) => TEXT.rejectAll.test(text) || essentialsOnly(text);
 
 // Order matters for ties. Letters are the engine's consent types.
 const CATEGORY_RULES = [
@@ -236,7 +243,7 @@ export function findBannerCandidates(doc = document, { maxText = 6000 } = {}) {
     const found = new Set(roots);
     for (const b of doc.querySelectorAll(BUTTON_SELECTOR)) {
         const t = cleanText(b);
-        if (!t || t.length > 40 || !(TEXT.rejectAll.test(t) || TEXT.acceptAll.test(t)) || !visible(b)) continue;
+        if (!t || t.length > 40 || !(isReject(t) || TEXT.acceptAll.test(t)) || !visible(b)) continue;
         const c = containerOf(b);
         if (c && c !== doc.body) found.add(c);
     }
@@ -284,7 +291,7 @@ export function classifyButtons(root, { hidden = false } = {}) {
 
         // Reject first: "Accept only necessary" must not count as accept-all.
         let kind;
-        if (TEXT.rejectAll.test(text) || (TEXT.acceptAll.test(text) && TEXT.necessary.test(text))) kind = "rejectAll";
+        if (isReject(text)) kind = "rejectAll";
         else if (TEXT.save.test(text) && !TEXT.acceptAll.test(text)) kind = "save"; // before manage: "Save settings"
         else if (TEXT.manage.test(text) && !TEXT.acceptAll.test(text)) kind = "manage";
         else if (TEXT.acceptAll.test(text)) kind = "acceptAll";
@@ -292,6 +299,24 @@ export function classifyButtons(root, { hidden = false } = {}) {
         out[kind].push({ el, text });
     }
     return out;
+}
+
+/** Reject buttons safe to press unasked: not ones that also lead to options, nor links that load another page. */
+export function oneClickRejects(buttons) {
+    return buttons.rejectAll.filter(({ el, text }) => !TEXT.manage.test(text) && /^(#|javascript:|$)/i.test(el.getAttribute("href") || ""));
+}
+
+/** An overlay that is itself about cookies, not a page or a dialog that merely links to a cookie policy. */
+function clearlyCookieBanner(el) {
+    const view = el.ownerDocument.defaultView;
+    let overlay = false;
+    for (let n = el; n && n !== el.ownerDocument.body && !overlay; n = n.parentElement) {
+        overlay = /fixed|sticky/.test(view.getComputedStyle(n).position) || n.matches(DIALOG_SELECTOR);
+    }
+    if (!overlay || el.querySelector("main,nav,footer,article")) return false;
+    const own = el.cloneNode(true);
+    own.querySelectorAll("a").forEach((a) => a.remove());
+    return /cookie/i.test(own.textContent);
 }
 
 // Text around a toggle that belongs only to it (its row or card), used when the label alone says nothing.
@@ -394,20 +419,23 @@ const detectorsFor = (hostname, targetFor) => [{
 
 /**
  * Analyse the banner and return { rule, name, analysis } or null if no usable controls.
+ * rejectOnly: the user allows nothing, so a one-click reject or essentials-only button beats opening or setting options.
  */
-export function generateRule(banner, hostname) {
+export function generateRule(banner, hostname, { rejectOnly = false } = {}) {
     const bannerSelector = uniqueSelector(banner);
     const buttons = classifyButtons(banner);
-    const toggles = classifyToggles(banner).filter(t => !t.necessary);
+    const oneClicks = rejectOnly ? oneClickRejects(buttons) : [];
+    const oneClick = oneClicks.length > 0;
+    const toggles = oneClick ? [] : classifyToggles(banner).filter(t => !t.necessary);
 
     const first = (list) => list[0];
     const accept = first(buttons.acceptAll);
-    const reject = first(buttons.rejectAll);
+    const reject = first(oneClick ? oneClicks : buttons.rejectAll);
     // A closed panel's own save button is hidden along with its toggles.
     const hiddenToggles = toggles.length > 0 && toggles.every(t => t.hidden);
     const save = first(buttons.save) || (hiddenToggles ? first(classifyButtons(banner, { hidden: true }).save) : undefined);
     // A vendor or partner list is a separate screen of per-company switches, not the purposes the user chooses between.
-    const manage = first(buttons.manage.filter(b => !VENDOR_LIST.test(b.text)));
+    const manage = oneClick ? undefined : first(buttons.manage.filter(b => !VENDOR_LIST.test(b.text)));
     // Hidden choices that nothing here can save: leave them, and offer to open the panel and read it.
     const unreadable = hiddenToggles && !save;
 
@@ -457,7 +485,8 @@ export function generateRule(banner, hostname) {
         analysis.toggles = [];
         if (accept && reject && uniqueSelector(accept.el, banner) === uniqueSelector(reject.el, banner)) return null;
         const press = (b) => b && { type: "click", parent, target: sel(b.el, banner), label: controlLabel(b.el) };
-        const actions = binaryActions(press(accept), press(reject));
+        // A one-click banner's switches are not in the rule, so with no accept button reject is pressed whatever is allowed later.
+        const actions = oneClick && !accept ? [press(reject)] : binaryActions(press(accept), press(reject));
         if (actions.length) methods.push({ name: "SAVE_CONSENT", action: { type: "list", actions } });
         analysis.confidence = accept && reject ? 0.8 : 0.5;
     }
@@ -480,13 +509,15 @@ export function generateRule(banner, hostname) {
     };
 
     const result = { name, rule, analysis };
+    // "No thanks" alone could be a sign-up offer.
+    if (oneClick && !/^no,? thanks/i.test(reject.text) && clearlyCookieBanner(banner)) result.pressNow = true;
     // A control that opens more options but no visible toggles: the runner should offer to open it and read the choices.
     if (manage && (toggles.length === 0 || unreadable)) { result.needsOptions = true; result.manageEl = manage.el; }
     return result;
 }
 
 /** Discover the best candidate and generate a rule. notBanners: signatures of boxes to leave alone. */
-export function discover(doc = document, hostname = location.hostname, notBanners = []) {
+export function discover(doc = document, hostname = location.hostname, notBanners = [], options = {}) {
     const candidates = findBannerCandidates(doc);
     const flagged = notBanners.length
         ? candidates.filter((c) => { const s = bannerSignature(c.el); return notBanners.some((n) => sameBox(n, s)); })
@@ -494,7 +525,7 @@ export function discover(doc = document, hostname = location.hostname, notBanner
     for (const c of candidates) {
         // Neither the flagged box itself nor a wrapper or part of it.
         if (flagged.some((f) => f.el.contains(c.el) || c.el.contains(f.el))) continue;
-        const result = generateRule(c.el, hostname);
+        const result = generateRule(c.el, hostname, options);
         if (result) return { ...result, banner: c.el, score: c.score };
     }
     return null;
