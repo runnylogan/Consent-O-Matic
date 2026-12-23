@@ -175,3 +175,12 @@ test("no second choice is offered when there is nothing to press or hide", async
     assert.ok(labels.includes("Open it") && !labels.includes("Just hide it"), labels.join(" | "));
     shown.forEach((r) => r.host.remove());
 });
+
+// jsdom cannot apply the media query, so this checks what decides the colours: which rule comes last.
+test("the prompt's dark style for its secondary buttons is not overridden by the light one", async () => {
+    const { showChoicePrompt } = await import("../Extension/DiscoveryUI.js");
+    showChoicePrompt("t", "p", [["no", "No", false]]);
+    const css = roots.at(-1).querySelector("style").textContent;
+    assert.ok(css.indexOf("prefers-color-scheme:dark") > css.indexOf("button.ghost{background:#fff"), css);
+    roots.at(-1).host.remove();
+});

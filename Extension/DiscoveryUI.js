@@ -111,20 +111,22 @@ export function showChoicePrompt(title, text, buttons) {
         shadow.innerHTML = `
           <style>
             *{box-sizing:border-box;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-            .card{width:320px;padding:14px 16px;border-radius:16px;background:#fff;color:#1b1f27;font-size:13px;line-height:1.45;
+            .card{width:320px;max-width:calc(100vw - 32px);padding:14px 16px;border-radius:16px;background:#fff;color:#1b1f27;font-size:13px;line-height:1.45;
                   box-shadow:0 12px 40px rgba(16,24,40,.28),0 0 0 1px rgba(16,24,40,.08)}
             h1{font-size:14px;margin:0 0 4px}p{margin:0 0 12px;color:#667085}
-            @media (prefers-color-scheme:dark){.card{background:#1d2129;color:#e8ebf2}p{color:#9aa3b5}button.ghost{background:#272c37;color:#e8ebf2;border-color:#394052}}
-            button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:8px 12px;cursor:pointer;background:#4f46e5;color:#fff;margin:0 8px 6px 0}
+            button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:8px 12px;cursor:pointer;background:#4f46e5;color:#fff}
+            /* Stacked, with room for the focus ring (3px at 2px out) between neighbours. */
+            .actions{display:flex;flex-direction:column;gap:10px}
             button.ghost{background:#fff;color:#344054;border:1px solid #d0d5dd}
+            @media (prefers-color-scheme:dark){.card{background:#1d2129;color:#e8ebf2}p{color:#9aa3b5}button.ghost{background:#272c37;color:#e8ebf2;border-color:#394052}}
             .card{position:relative}h1{padding-right:28px}
-            button.x{position:absolute;top:8px;right:8px;margin:0;background:none;color:inherit;font-size:18px;line-height:1;padding:4px 8px}
+            button.x{position:absolute;top:8px;right:8px;background:none;color:inherit;font-size:18px;line-height:1;padding:4px 8px}
             button:focus-visible{outline:3px solid #9db4ff;outline-offset:2px}
           </style>
           <div class="card" role="dialog" aria-label="Quietly">
             <h1>${esc(title)}</h1>
             <p>${esc(text)}</p>
-            ${buttons.map(([id, label, primary]) => `<button data-id="${esc(id)}" class="${primary ? "" : "ghost"}">${esc(label)}</button>`).join("")}
+            <div class="actions">${buttons.map(([id, label, primary]) => `<button data-id="${esc(id)}" class="${primary ? "" : "ghost"}">${esc(label)}</button>`).join("")}</div>
             <button class="x" data-id="close" aria-label="Close">×</button>
           </div>`;
         document.documentElement.appendChild(host);

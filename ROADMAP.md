@@ -7,7 +7,7 @@ Markers: `[ ]` to do, `[~]` started (say where it stands), `[x]` done,
 
 ## Next
 - [~] **Reuse a saved rule on other sites with the same cookie product**: built with a one-time confirmation; not yet seen on two real sites.
-- [~] **Press a one-click "essentials only" button without asking** when every category is off; the other prompt's button now names what it will press: in 1.2.25; not yet tried on a real site.
+- [~] **Press a one-click "essentials only" button without asking** when every category is off; the other prompt's button now names what it will press: in 1.2.25; the unasked click is not yet seen on a real site (the one site tried asked, because a category was allowed).
 - [ ] **Drop the confirmation click** on reused rules, once reuse has proved reliable (asked by Jason, 22 December 2026).
 - [ ] Try the current build on real sites: teach, reload, reuse, "Not a banner", Back up now.
 - [ ] A failed rule save is reported to the page as a success (`background.js`).
