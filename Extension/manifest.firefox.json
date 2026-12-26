@@ -50,7 +50,7 @@
 		"gecko": {
 			"id": "consent-o-matic-fork@runnylogan",
 			"strict_min_version": "109.0",
-			"update_url": "https://github.com/runnylogan/consent-o-matic/releases/latest/download/updates.json",
+			"update_url": "https://github.com/runnylogan/consent-o-matic/releases/download/firefox-updates/updates.json",
 			"data_collection_permissions": {
 				"required": ["none"],
 				"optional": ["browsingActivity"]

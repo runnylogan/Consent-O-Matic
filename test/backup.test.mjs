@@ -1,15 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { area } from "./helpers.mjs";
 
-// Minimal in-memory chrome.storage stub (local + sync share semantics for these tests).
-function area() {
-    const data = {};
-    return {
-        get(defaults, cb) { cb(Object.fromEntries(Object.keys(defaults).map(k => [k, k in data ? data[k] : defaults[k]]))); },
-        set(obj, cb) { Object.assign(data, JSON.parse(JSON.stringify(obj))); cb && cb(); },
-        remove(keys, cb) { [].concat(keys).forEach(k => delete data[k]); cb && cb(); }
-    };
-}
 globalThis.chrome = { storage: { local: area(), sync: area() }, runtime: {} };
 
 const { buildBackup, validateBackup, applyBackup, normaliseImport, seedBundledRules, snapshotLocal, listSnapshots } = await import("../Extension/Backup.js");

@@ -6,7 +6,7 @@ Markers: `[ ]` to do, `[~]` started (say where it stands), `[x]` done,
 `[-]` decided against or out of scope (say why).
 
 ## Next
-- [~] **Signed, self-updating Firefox build** (26 December 2026): data declaration, `scripts/release-firefox.sh` and update address 1.2.27 signed by Mozilla (unlisted) and released on GitHub; still needs the signed file installed, and a later update seen arriving. Updating an install with backup on pauses automatic backup until Save is pressed on the options page, with no notice elsewhere.
+- [~] **Signed, self-updating Firefox build** (26 December 2026): 1.2.27 signed by Mozilla (unlisted) and released, but not to be installed (old update address). 1.2.28 (fixed update address, options page opens if an update pauses backup) written and tested; needs releasing, installing, and a later update seen arriving.
 - [~] **Reuse a saved rule on other sites with the same cookie product**: built with a one-time confirmation; not yet seen on two real sites.
 - [~] **Press a one-click "essentials only" button without asking** when every category is off; the other prompt's button now names what it will press: in 1.2.25; the unasked click is not yet seen on a real site (the one site tried asked, because a category was allowed).
 - [ ] **Drop the confirmation click** on reused rules, once reuse has proved reliable (asked by Jason, 22 December 2026).

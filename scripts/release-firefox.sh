@@ -5,13 +5,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 repo="runnylogan/consent-o-matic"
-addon_id="consent-o-matic-fork@runnylogan"
 web_ext="web-ext@10.10.0"
 keys="${AMO_ENV:-$HOME/.config/quietly/amo.env}"
 fail() { echo "$*" >&2; exit 1; }
 
 version="$(node -p 'require("./package.json").version')"
+addon_id="$(node -p 'require("./Extension/manifest.firefox.json").browser_specific_settings.gecko.id')"
 tag="quietly-v$version"
+feed="firefox-updates" # a release that only holds updates.json, at the address in the manifest
 name="quietly-$version-firefox.xpi"
 xpi="dist/signed/$name"
 
@@ -19,8 +20,17 @@ xpi="dist/signed/$name"
 git fetch -q origin
 [ -n "$(git branch -r --contains HEAD)" ] || fail "Push first: GitHub doesn't have this commit yet."
 gh auth status >/dev/null 2>&1 || fail "Sign in to GitHub first: gh auth login"
-if gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
-    fail "$tag is already released. Bump the version in package.json."
+# The update list only moves forward, so an older build is never offered over a newer one.
+listed="$(gh release download "$feed" -R "$repo" -p updates.json -O - 2>/dev/null \
+    | node -e 'try { const u = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(Object.values(u.addons)[0].updates[0].version); } catch {}' || true)"
+if [ -n "$listed" ] && [ "$(printf '%s\n%s\n' "$version" "$listed" | sort -V | tail -n1)" = "$listed" ]; then
+    fail "Installed copies are already offered $listed. Bump the version in package.json."
+fi
+released=""
+if gh release view "$tag" -R "$repo" >/dev/null 2>&1; then released=1; fi
+# Released but not listed: sending the list failed, and the signed file is all that's needed.
+if [ -n "$released" ] && [ ! -f "$xpi" ]; then
+    fail "$tag is released but $PWD/$xpi is gone. Download it from the release and run this again."
 fi
 
 work="$(mktemp -d)"
@@ -30,7 +40,7 @@ trap 'rm -rf "$work"' EXIT
 # for the commit it was built from. The record is written before signing, for a later download.
 head="$(git rev-parse HEAD)"
 record="$xpi.commit"
-if [ -f "$record" ] && [ "$(cat "$record")" != "$head" ]; then
+if [ -z "$released" ] && [ -f "$record" ] && [ "$(cat "$record")" != "$head" ]; then
     fail "Version $version was already sent for signing from another commit. Bump the version in package.json
 (or delete $PWD/$record if Mozilla never received it)."
 fi
@@ -77,6 +87,9 @@ cat > "$work/updates.json" <<JSON
 }
 JSON
 
-gh release create "$tag" "$xpi" "$work/updates.json" -R "$repo" --latest \
+[ -n "$released" ] || gh release create "$tag" "$xpi" -R "$repo" --latest \
     --target "$head" --title "Quietly $version" --notes "Signed Firefox build."
+gh release view "$feed" -R "$repo" >/dev/null 2>&1 || gh release create "$feed" -R "$repo" --latest=false \
+    --target "$head" --title "Firefox update list" --notes "Installed copies read updates.json here. Keep this release."
+gh release upload "$feed" "$work/updates.json" -R "$repo" --clobber
 echo "Released $version. Signed file: $PWD/$xpi"

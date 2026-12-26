@@ -1,16 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { area, waitFor } from "./helpers.mjs";
 import { readFile } from "node:fs/promises";
 import { JSDOM } from "jsdom";
 
-function area() {
-    const data = {};
-    return {
-        get(defaults, cb) { cb(Object.fromEntries(Object.keys(defaults).map(k => [k, k in data ? data[k] : defaults[k]]))); },
-        set(obj, cb) { Object.assign(data, JSON.parse(JSON.stringify(obj))); cb && cb(); },
-        remove(keys, cb) { [].concat(keys).forEach(k => delete data[k]); cb && cb(); }
-    };
-}
 const local = area(), sync = area();
 
 test("allowing consent with Save backs up straight away", async () => {
@@ -33,16 +26,28 @@ test("allowing consent with Save backs up straight away", async () => {
     const GDPRConfig = (await import("../Extension/GDPRConfig.js")).default;
     await GDPRConfig.setCustomRuleLists({ "taught:a.test:x": { detectors: [], methods: [] } });
     await import("../Extension/options.js");
-    const settle = () => new Promise((r) => setTimeout(r, 200));
-    await settle();
+    await waitFor(() => document.querySelector("#remoteBranch").value);
 
     const field = (id) => document.querySelector("#" + id);
     field("remoteRepo").value = "me/private-rules";
     field("remoteToken").value = "tok";
     field("remoteEnabled").checked = true;
     field("remoteForm").dispatchEvent(new dom.window.Event("submit", { cancelable: true }));
-    await settle();
+    await waitFor(() => /Backup/.test(field("remoteStatus").textContent));
 
     assert.equal(pushed.length, 2);
     assert.match(field("remoteStatus").textContent, /Backup/);
+});
+
+test("the options page opens on the backup panel and says backup is paused", async () => {
+    globalThis.browser.permissions.getAll = async () => ({ data_collection: [], origins: ["<all_urls>"], permissions: ["tabs", "activeTab", "storage"] });
+    const html = await readFile(new URL("../Extension/options.html", import.meta.url), "utf8");
+    const dom = new JSDOM(html, { url: "https://ext.invalid/options.html#rulesListTab" });
+    Object.assign(globalThis, { window: dom.window, document: dom.window.document, location: dom.window.location });
+    await import("../Extension/options.js?again");
+    const status = () => document.querySelector("#remoteStatus").textContent;
+    await waitFor(() => /paused/.test(status()));
+
+    assert.match(status(), /paused.*Save/);
+    assert.equal(document.querySelector("#rulesListTab").style.display, "block");
 });

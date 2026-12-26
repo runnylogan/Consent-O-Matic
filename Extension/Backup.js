@@ -239,6 +239,12 @@ async function backupAllowed() {
     return !granted || BACKUP_DATA.every((type) => granted.includes(type));
 }
 
+/** True when backup is set up and only the missing consent stops it. */
+export async function backupPaused() {
+    const cfg = await getRemote();
+    return Boolean(cfg.enabled && cfg.repo && cfg.token) && !(await backupAllowed());
+}
+
 /** Ask for that consent. Call straight from a click, before any await, or Firefox refuses to prompt. */
 export async function requestBackupConsent() {
     try {

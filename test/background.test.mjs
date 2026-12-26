@@ -12,12 +12,14 @@ const local = {
     set(obj, cb) { setTimeout(() => { Object.assign(data, structuredClone(obj)); cb && cb(); }, 5); },
     remove(keys, cb) { cb && cb(); }
 };
-let onMessage;
+let onMessage, onInstalled;
+const opened = [];
 const noop = () => {};
 globalThis.chrome = {
     storage: { local, sync: local, onChanged: { addListener: noop } },
-    runtime: { onMessage: { addListener: (f) => { onMessage = f; } }, getURL: (p) => p },
-    tabs: { onUpdated: { addListener: noop }, create: noop }
+    runtime: { onMessage: { addListener: (f) => { onMessage = f; } }, getURL: (p) => p,
+        onInstalled: { addListener: (f) => { onInstalled = f; } } },
+    tabs: { onUpdated: { addListener: noop }, create: ({ url }) => opened.push(url) }
 };
 globalThis.fetch = async () => ({ json: async () => ({}) });
 await import("../Extension/background.js");
@@ -69,4 +71,21 @@ test("saving, restoring and seeding all take the same lock", async () => {
     delete globalThis.navigator.locks;
     assert.equal(taken.length, 3);
     assert.equal(new Set(taken).size, 1);
+});
+
+test("an update that pauses the backup opens the options page", async (t) => {
+    let granted = [];
+    globalThis.browser = { permissions: { getAll: async () => ({ data_collection: granted }) } };
+    t.after(() => { delete globalThis.browser; });
+    const after = async (reason) => { opened.length = 0; await onInstalled({ reason }); return opened; };
+
+    data.backupRemote = { enabled: false };
+    assert.deepEqual(await after("update"), [], "backup is off");
+    data.backupRemote = { enabled: true, repo: "me/private-rules", token: "tok" };
+    assert.deepEqual(await after("install"), []);
+    assert.deepEqual(await after("update"), ["options.html#rulesListTab"]);
+    assert.deepEqual(await after("update"), [], "declined once: not reopened by every later update");
+    delete data.backupConsentShown;
+    granted = ["browsingActivity"];
+    assert.deepEqual(await after("update"), [], "already allowed");
 });

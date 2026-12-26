@@ -1,5 +1,5 @@
 import GDPRConfig from './GDPRConfig.js';
-import { scheduleBackup, pushRemote, seedBundledRules, needsSeeding, dropGistConfig } from './Backup.js';
+import { scheduleBackup, pushRemote, seedBundledRules, needsSeeding, dropGistConfig, backupPaused } from './Backup.js';
 import { localGet, localSet } from './storage.js';
 import { generatedHost } from './Discovery.js';
 
@@ -298,6 +298,15 @@ GDPRConfig.getDebugValues().then((config)=>{
     }
 })
 
+
+// An update can leave an existing backup waiting for consent, which only a click on the options page can give.
+chrome.runtime.onInstalled?.addListener(async ({ reason }) => {
+    // Once only: someone who declines should not get the page again with every later update.
+    if (reason === "update" && await backupPaused() && !(await localGet("backupConsentShown", false))) {
+        await localSet("backupConsentShown", true);
+        chrome.tabs.create({ url: chrome.runtime.getURL("options.html#rulesListTab") });
+    }
+});
 
 // Back up custom rules automatically whenever they change (local snapshot + online targets).
 chrome.storage.onChanged.addListener((changes, area) => {

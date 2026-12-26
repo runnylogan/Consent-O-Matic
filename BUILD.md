@@ -16,5 +16,5 @@ All tools are open source, installed from npm at the versions in `package-lock.j
 3. `scripts/release-firefox.sh` signs the build and publishes the GitHub release that
    installed copies update from. Install the first signed file by hand; later ones arrive by themselves.
 
-Installed copies look for `updates.json` on the repository's **latest** release, so only this script
-should publish a release marked latest.
+Installed copies look for `updates.json` on the `firefox-updates` release, which the script keeps
+up to date. Don't delete that release.

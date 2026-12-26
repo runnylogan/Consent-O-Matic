@@ -1,14 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { area } from "./helpers.mjs";
 
-function area() {
-    const data = {};
-    return {
-        get(defaults, cb) { cb(Object.fromEntries(Object.keys(defaults).map(k => [k, k in data ? data[k] : defaults[k]]))); },
-        set(obj, cb) { Object.assign(data, JSON.parse(JSON.stringify(obj))); cb && cb(); },
-        remove(keys, cb) { [].concat(keys).forEach(k => delete data[k]); cb && cb(); }
-    };
-}
 globalThis.chrome = { storage: { local: area(), sync: area() }, runtime: {} };
 
 // In-memory GitHub contents API.
@@ -185,16 +178,13 @@ test("browsers without data consent are not asked and not held", async (t) => {
     assert.equal(await B.pushRemote({ force: true }), "pushed");
 });
 
-test("the Firefox manifest declares what backup sends", async () => {
-    const { readFile } = await import("node:fs/promises");
-    const manifest = JSON.parse(await readFile(new URL("../Extension/manifest.firefox.json", import.meta.url)));
-    assert.deepEqual(manifest.browser_specific_settings.gecko.data_collection_permissions,
-        { required: ["none"], optional: ["browsingActivity"] });
+const { readFile } = await import("node:fs/promises");
+const gecko = JSON.parse(await readFile(new URL("../Extension/manifest.firefox.json", import.meta.url), "utf8")).browser_specific_settings.gecko;
+
+test("the Firefox manifest declares what backup sends", () => {
+    assert.deepEqual(gecko.data_collection_permissions, { required: ["none"], optional: ["browsingActivity"] });
 });
 
-test("the Firefox build looks for updates where releases are published", async () => {
-    const { readFile } = await import("node:fs/promises");
-    const read = async (p) => readFile(new URL(p, import.meta.url), "utf8");
-    const gecko = JSON.parse(await read("../Extension/manifest.firefox.json")).browser_specific_settings.gecko;
-    assert.equal(gecko.update_url, "https://github.com/runnylogan/consent-o-matic/releases/latest/download/updates.json");
+test("the Firefox build looks for updates where releases are published", () => {
+    assert.equal(gecko.update_url, "https://github.com/runnylogan/consent-o-matic/releases/download/firefox-updates/updates.json");
 });
