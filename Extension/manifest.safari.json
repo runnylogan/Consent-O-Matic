@@ -1,8 +1,8 @@
 {
 	"name": "Quietly",
 	"description": "Automatic handling of GDPR consent forms",
-	"author": "CAVI - Aarhus University",
-	"homepage_url": "https://github.com/cavi-au/Consent-O-Matic",
+	"author": "Jason Tree",
+	"homepage_url": "https://github.com/runnylogan/Consent-O-Matic",
 	"version": "REPLACED_BY_BUILD_SCRIPT",
 	"manifest_version": 3,
 	"permissions": [
