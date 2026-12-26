@@ -186,13 +186,13 @@ test("the Firefox manifest declares what backup sends", () => {
 });
 
 test("the Firefox build looks for updates where releases are published", () => {
-    assert.equal(gecko.update_url, "https://github.com/runnylogan/consent-o-matic/releases/download/firefox-updates/updates.json");
+    assert.equal(gecko.update_url, "https://github.com/runnylogan/quietly/releases/download/firefox-updates/updates.json");
 });
 
 test("every browser's manifest names this fork's author and home", async () => {
     for (const browser of ["firefox", "chromium", "safari"]) {
         const manifest = JSON.parse(await readFile(new URL("../Extension/manifest." + browser + ".json", import.meta.url), "utf8"));
         assert.equal(manifest.author, "Jason Tree", browser);
-        assert.equal(manifest.homepage_url, "https://github.com/runnylogan/Consent-O-Matic", browser);
+        assert.equal(manifest.homepage_url, "https://github.com/runnylogan/quietly", browser);
     }
 });

@@ -2,7 +2,7 @@
 	"name": "Quietly",
 	"description": "Automatic handling of GDPR consent forms",
 	"author": "Jason Tree",
-	"homepage_url": "https://github.com/runnylogan/Consent-O-Matic",
+	"homepage_url": "https://github.com/runnylogan/quietly",
 	"version": "REPLACED_BY_BUILD_SCRIPT",
 	"manifest_version": 3,
 	"permissions": [

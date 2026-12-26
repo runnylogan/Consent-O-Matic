@@ -58,7 +58,7 @@ The downloaded rule list is still Consent-O-Matic's, so fixes made there reach Q
 ## Install
 
 Firefox is the only browser with releases. Download the `.xpi` from the
-[latest release](https://github.com/runnylogan/Consent-O-Matic/releases/latest), then in `about:addons`
+[latest release](https://github.com/runnylogan/quietly/releases/latest), then in `about:addons`
 choose the gear, **Install Add-on From File**. It is signed by Mozilla and updates itself.
 
 Chromium and Safari builds come from the same source (`npm run build-chromium`, `npm run build-safari`)

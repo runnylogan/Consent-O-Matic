@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-repo="runnylogan/consent-o-matic"
+repo="runnylogan/quietly"
 web_ext="web-ext@10.10.0"
 keys="${AMO_ENV:-$HOME/.config/quietly/amo.env}"
 fail() { echo "$*" >&2; exit 1; }
