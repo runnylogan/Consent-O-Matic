@@ -5,7 +5,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/cavi-au/Consent-O-Matic"
+    "url": "https://github.com/runnylogan/Consent-O-Matic"
   },
   "scripts": {
     "build-firefox": "webpack --env target=firefox",
