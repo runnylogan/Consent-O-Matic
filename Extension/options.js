@@ -1,7 +1,7 @@
 import GDPRConfig from './GDPRConfig.js';
 import { CONSENT_TYPE_NAMES } from './Discovery.js';
 import Language from './Language.js';
-import { buildBackup, applyBackup, listSnapshots, getRemote, setRemote, pushRemote, restoreRemote, getRemoteStatus } from './Backup.js';
+import { buildBackup, applyBackup, listSnapshots, getRemote, setRemote, pushRemote, restoreRemote, getRemoteStatus, requestBackupConsent } from './Backup.js';
 
 const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
 const statusSetter = (node) => (text, ok = true) => { node.textContent = text; node.classList.toggle("error", !ok); };
@@ -319,6 +319,10 @@ if (optionsUL){
         if (status) setRemoteStatus((status.ok ? "Last backup: " : "Last attempt failed: ") + status.message + " · " + new Date(status.time).toLocaleString("en-GB"), status.ok);
     }
 
+    // Turning backup on is when Firefox asks for consent, so this has to run first in each click.
+    const askConsent = () => field("remoteEnabled").checked ? requestBackupConsent() : Promise.resolve(true);
+    const REFUSED = "Saved, but nothing will be backed up until you allow Firefox to send browsing activity.";
+
     async function saveRemote() {
         const update = {
             repo: field("remoteRepo").value,
@@ -334,11 +338,20 @@ if (optionsUL){
 
     field("remoteForm").addEventListener("submit", async (evt) => {
         evt.preventDefault();
-        try { await saveRemote(); setRemoteStatus("Saved."); } catch (e) { setRemoteStatus(e.message, false); }
-    });
-    field("remotePush").addEventListener("click", async () => {
+        const consent = askConsent();
         try {
             await saveRemote();
+            const allowed = await consent;
+            setRemoteStatus(allowed ? "Saved." : REFUSED, allowed);
+            // Send what was held back while consent was missing.
+            if (allowed && field("remoteEnabled").checked && await pushRemote() !== "skipped") await loadRemote();
+        } catch (e) { setRemoteStatus(e.message, false); }
+    });
+    field("remotePush").addEventListener("click", async () => {
+        const consent = askConsent();
+        try {
+            await saveRemote();
+            await consent;
             setRemoteStatus("Backing up…");
             const result = await pushRemote({ force: true });
             await loadRemote();
@@ -346,8 +359,10 @@ if (optionsUL){
         } catch (e) { setRemoteStatus(e.message, false); }
     });
     field("remoteRestore").addEventListener("click", async () => {
+        const consent = askConsent();
         try {
             await saveRemote();
+            await consent;
             setRemoteStatus("Restoring…");
             const count = await restoreRemote(field("backupReplace").checked ? "replace" : "merge");
             setBackupStatus("Restored " + plural(count, "rule") + " from the repository.");

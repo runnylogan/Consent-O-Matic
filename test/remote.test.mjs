@@ -155,3 +155,46 @@ test("an existing backup at a newly set target is not overwritten automatically"
     await B.setRemote({});  // saving the same settings again keeps the target trusted
     assert.equal(await B.pushRemote(), "pushed");
 });
+
+test("Firefox data consent: no push until browsing activity is allowed", async (t) => {
+    let granted = [];
+    globalThis.browser = { permissions: {
+        getAll: async () => ({ data_collection: granted }),
+        request: async (p) => { granted = p.data_collection; return true; }
+    } };
+    t.after(() => { delete globalThis.browser; });
+    await B.setRemote(CFG);
+    await GDPRConfig.setCustomRuleLists(rule("taught:consent.test:z"));
+    const before = calls.length;
+    assert.equal(await B.pushRemote({ force: true }), "held");
+    assert.equal(calls.length, before, "nothing may reach GitHub without consent");
+    assert.match((await B.getRemoteStatus()).message, /Firefox/);
+
+    assert.equal(await B.requestBackupConsent(), true);
+    assert.deepEqual(granted, ["browsingActivity"]);
+    assert.equal(await B.pushRemote({ force: true }), "pushed");
+});
+
+test("browsers without data consent are not asked and not held", async (t) => {
+    globalThis.browser = { permissions: {
+        getAll: async () => ({ permissions: [], origins: [] }),
+        request: () => { throw new Error("Unexpected property data_collection"); }
+    } };
+    t.after(() => { delete globalThis.browser; });
+    assert.equal(await B.requestBackupConsent(), true);
+    assert.equal(await B.pushRemote({ force: true }), "pushed");
+});
+
+test("the Firefox manifest declares what backup sends", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const manifest = JSON.parse(await readFile(new URL("../Extension/manifest.firefox.json", import.meta.url)));
+    assert.deepEqual(manifest.browser_specific_settings.gecko.data_collection_permissions,
+        { required: ["none"], optional: ["browsingActivity"] });
+});
+
+test("the Firefox build looks for updates where releases are published", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const read = async (p) => readFile(new URL(p, import.meta.url), "utf8");
+    const gecko = JSON.parse(await read("../Extension/manifest.firefox.json")).browser_specific_settings.gecko;
+    assert.equal(gecko.update_url, "https://github.com/runnylogan/consent-o-matic/releases/latest/download/updates.json");
+});

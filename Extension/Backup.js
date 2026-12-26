@@ -228,6 +228,27 @@ function stamp(d = new Date()) {
     return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
 }
 
+// Firefox's built-in data consent: a backup sends site names, declared as optional "browsing activity".
+const BACKUP_DATA = ["browsingActivity"];
+
+/** False only where Firefox has data consent and the user has not allowed it. */
+async function backupAllowed() {
+    const api = globalThis.browser?.permissions;
+    if (!api) return true;
+    const granted = (await api.getAll()).data_collection;
+    return !granted || BACKUP_DATA.every((type) => granted.includes(type));
+}
+
+/** Ask for that consent. Call straight from a click, before any await, or Firefox refuses to prompt. */
+export async function requestBackupConsent() {
+    try {
+        const api = globalThis.browser?.permissions;
+        return api ? await api.request({ data_collection: BACKUP_DATA }) : true;
+    } catch (e) {
+        return true; // no data consent in this browser; where there is, backupAllowed() still guards the push
+    }
+}
+
 /**
  * Push the current backup. Skips when not configured, when the ruleset is empty (a fresh install must
  * never overwrite a good backup) or when nothing changed since the last successful push.
@@ -252,6 +273,11 @@ async function pushRemoteNow({ force = false } = {}) {
     const hash = await sha256(JSON.stringify([backup.customRuleLists, backup.ruleLists, backup.consentValues, backup.generalSettings]));
     const lastHash = await localGet(HASH_KEY, "");
     if (!force && hash === lastHash) return "unchanged";
+
+    if (!(await backupAllowed())) {
+        await setStatus(false, "Firefox has not allowed this backup to send browsing activity. Press \u201cSave\u201d and allow it.");
+        return "held";
+    }
 
     try {
         const linked = await localGet(LINK_KEY, "");
